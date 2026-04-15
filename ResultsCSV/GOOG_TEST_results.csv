@@ -1,0 +1,2 @@
+Iteration,Score,Parameters
+1,0.5186307295358891,"{'class_weight': None, 'max_depth': 200, 'max_features': None, 'min_samples_leaf': 30, 'min_samples_split': 36, 'n_estimators': 79}"

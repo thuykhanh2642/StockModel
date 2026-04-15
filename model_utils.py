@@ -1,0 +1,121 @@
+import json
+import os
+
+import pandas as pd
+
+from Features import calculate_features
+
+
+MODEL_DIR = "saved_models"
+RESULTS_DIR = "ResultsCSV"
+HOLDOUT_RATIO = 0.2
+
+
+def build_supervised_dataset(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or df.empty:
+        raise ValueError("Input dataframe is empty.")
+
+    working_df = df.copy()
+    working_df["Date"] = pd.to_datetime(working_df["Date"], errors="coerce")
+    working_df = working_df.sort_values("Date").reset_index(drop=True)
+
+    features = calculate_features(working_df)
+    common_indices = features.index
+    aligned_df = working_df.loc[common_indices, ["Date", "Close"]].copy()
+
+    dataset = features.copy()
+    dataset["Date"] = aligned_df["Date"].values
+    dataset["Close"] = aligned_df["Close"].values
+    dataset["Next_Close"] = dataset["Close"].shift(-1)
+    dataset["Prediction_Date"] = dataset["Date"].shift(-1)
+    dataset = dataset.dropna(subset=["Date", "Close", "Next_Close", "Prediction_Date"]).reset_index(drop=True)
+    dataset["Target"] = (dataset["Next_Close"] > dataset["Close"]).astype(int)
+    return dataset
+
+
+def build_latest_feature_row(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or df.empty:
+        raise ValueError("Input dataframe is empty.")
+
+    working_df = df.copy()
+    working_df["Date"] = pd.to_datetime(working_df["Date"], errors="coerce")
+    working_df = working_df.sort_values("Date").reset_index(drop=True)
+
+    features = calculate_features(working_df)
+    if features.empty:
+        raise ValueError("Not enough history to compute features.")
+
+    latest_index = features.index[-1]
+    latest_row = features.iloc[[-1]].copy()
+    latest_row["Date"] = working_df.loc[latest_index, "Date"]
+    latest_row["Close"] = working_df.loc[latest_index, "Close"]
+    return latest_row.reset_index(drop=True)
+
+
+def get_feature_columns(dataset: pd.DataFrame) -> list[str]:
+    excluded = {"Date", "Close", "Next_Close", "Prediction_Date", "Target"}
+    return [col for col in dataset.columns if col not in excluded]
+
+
+def split_train_holdout(dataset: pd.DataFrame, holdout_ratio: float = HOLDOUT_RATIO) -> tuple[pd.DataFrame, pd.DataFrame]:
+    if len(dataset) < 10:
+        raise ValueError("Not enough rows to create a reliable train/holdout split.")
+
+    holdout_size = max(1, int(len(dataset) * holdout_ratio))
+    train_size = len(dataset) - holdout_size
+    if train_size < 8:
+        raise ValueError("Training split is too small for time-series validation.")
+
+    train_df = dataset.iloc[:train_size].copy()
+    holdout_df = dataset.iloc[train_size:].copy()
+    return train_df, holdout_df
+
+
+def build_prediction_results(dataset: pd.DataFrame, predictions) -> pd.DataFrame:
+    results_df = pd.DataFrame({
+        "Feature_Date": dataset["Date"].values,
+        "Prediction_Date": dataset["Prediction_Date"].values,
+        "Actual_Close": dataset["Close"].values,
+        "Next_Close": dataset["Next_Close"].values,
+        "Actual_Price_Change": dataset["Target"].values,
+        "Predicted_Price_Change": predictions,
+    })
+    results_df["Date"] = results_df["Prediction_Date"]
+    return results_df
+
+
+def get_artifact_paths(stock_symbol: str) -> dict[str, str]:
+    os.makedirs(MODEL_DIR, exist_ok=True)
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    return {
+        "model": os.path.join(MODEL_DIR, f"{stock_symbol}.pkl"),
+        "metadata": os.path.join(MODEL_DIR, f"{stock_symbol}_metadata.json"),
+        "holdout_results": os.path.join(RESULTS_DIR, f"{stock_symbol}_holdout_results.csv"),
+        "search_log": os.path.join(RESULTS_DIR, f"{stock_symbol}_results.csv"),
+    }
+
+
+def save_dataframe(df: pd.DataFrame, path: str) -> None:
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+
+    temp_path = f"{path}.tmp"
+    df.to_csv(temp_path, index=False)
+    os.replace(temp_path, path)
+
+
+def save_training_metadata(stock_symbol: str, metadata: dict) -> None:
+    artifact_paths = get_artifact_paths(stock_symbol)
+    with open(artifact_paths["metadata"], "w", encoding="utf-8") as metadata_file:
+        json.dump(metadata, metadata_file, indent=2, default=str)
+
+
+def load_training_metadata(stock_symbol: str) -> dict | None:
+    artifact_paths = get_artifact_paths(stock_symbol)
+    metadata_path = artifact_paths["metadata"]
+    if not os.path.exists(metadata_path):
+        return None
+
+    with open(metadata_path, "r", encoding="utf-8") as metadata_file:
+        return json.load(metadata_file)

@@ -20,27 +20,43 @@ def retrieveStock(stock, start_date="2017-01-01", end_date="2017-01-01"):
     for attempt in range(retries):
         try:
             print(f"Attempting to retrieve {stock} data from API (attempt {attempt + 1})...")
-            stockHist = yf.download(stock, start=start_date, end=end_date)
+            stockHist = yf.download(
+                stock,
+                start=start_date,
+                end=end_date,
+                auto_adjust=False,
+                progress=False,
+            )
+            if stockHist is None or stockHist.empty:
+                raise ValueError("No rows returned from yfinance")
+
             stockHist.reset_index(inplace=True) #resetting index
 
-            #multi index fit
-            if isinstance(stockHist.columns, pd.MultiIndex) and len(stockHist.columns.levels) > 1:
-                #only drop if it has more than 1 level
-                stockHist.columns = stockHist.columns.droplevel(0)
-            if not pd.to_datetime(stockHist.iloc[0, 0], errors='coerce'):
-                stockHist = stockHist.iloc[1:].reset_index(drop=True)
+            if isinstance(stockHist.columns, pd.MultiIndex):
+                stockHist.columns = [
+                    col[0] if isinstance(col, tuple) else col
+                    for col in stockHist.columns.to_flat_index()
+                ]
 
-            expected_columns = ['Date', 'Open', 'High', 'Low', 'Close', 'Adj Close']
-            stockHist = stockHist.iloc[:, :len(expected_columns)]  # Keep only expected columns
-            stockHist.columns = expected_columns[:len(stockHist.columns)]  # Assign correct names
+            expected_columns = ['Date', 'Open', 'High', 'Low', 'Close', 'Adj Close', 'Volume']
+            available_columns = [col for col in expected_columns if col in stockHist.columns]
+            stockHist = stockHist[available_columns].copy()
+
+            required_columns = ['Date', 'Open', 'High', 'Low', 'Close']
+            missing_columns = [col for col in required_columns if col not in stockHist.columns]
+            if missing_columns:
+                raise ValueError(f"Missing expected columns: {missing_columns}")
 
             #Date to datetime
             stockHist['Date'] = pd.to_datetime(stockHist['Date'], errors='coerce')
 
             #numeric columns to float
-            numeric_cols = ['Close', 'High', 'Low', 'Open']
+            numeric_cols = ['Close', 'High', 'Low', 'Open', 'Adj Close', 'Volume']
             for col in numeric_cols:
-                stockHist[col] = pd.to_numeric(stockHist[col], errors='coerce').astype(np.float64)
+                if col in stockHist.columns:
+                    stockHist[col] = pd.to_numeric(stockHist[col], errors='coerce').astype(np.float64)
+
+            stockHist = stockHist.dropna(subset=required_columns)
 
 
             #Save backup file
@@ -61,7 +77,9 @@ def retrieveStock(stock, start_date="2017-01-01", end_date="2017-01-01"):
     if os.path.exists(backup_path):
         print(f"Loading data from backup file: {backup_path}")
         stockHist = pd.read_csv(backup_path, parse_dates=['Date'])
-        stockHist = stockHist[(stockHist['Date'] >= start_date) & (stockHist['Date'] <= end_date)]
+        start_ts = pd.to_datetime(start_date)
+        end_ts = pd.to_datetime(end_date)
+        stockHist = stockHist[(stockHist['Date'] >= start_ts) & (stockHist['Date'] <= end_ts)]
 
         if not stockHist.empty:
             print(f"Successfully loaded backup data for {stock}")

@@ -1,0 +1,67 @@
+{
+  "stock_symbol": "GOOG",
+  "label_definition": "Predict whether the next trading day's close is higher than the current day's close.",
+  "best_cv_score": 0.5257796306825429,
+  "best_parameters": {
+    "class_weight": null,
+    "max_depth": 100,
+    "max_features": null,
+    "min_samples_leaf": 30,
+    "min_samples_split": 2,
+    "n_estimators": 163
+  },
+  "feature_columns": [
+    "ma_20",
+    "ma_50",
+    "rsi_14",
+    "bollinger_upper",
+    "bollinger_lower",
+    "lag_1",
+    "lag_5",
+    "lag_10",
+    "lag_15"
+  ],
+  "training_rows": 1396,
+  "holdout_rows": 348,
+  "holdout_start_feature_date": "2022-08-11",
+  "holdout_start_prediction_date": "2022-08-12",
+  "holdout_end_prediction_date": "2023-12-29",
+  "classification_report": {
+    "0": {
+      "precision": 0.54,
+      "recall": 0.15428571428571428,
+      "f1-score": 0.24,
+      "support": 175.0
+    },
+    "1": {
+      "precision": 0.5033557046979866,
+      "recall": 0.8670520231213873,
+      "f1-score": 0.6369426751592356,
+      "support": 173.0
+    },
+    "accuracy": 0.5086206896551724,
+    "macro avg": {
+      "precision": 0.5216778523489933,
+      "recall": 0.5106688687035508,
+      "f1-score": 0.4384713375796178,
+      "support": 348.0
+    },
+    "weighted avg": {
+      "precision": 0.521783152048137,
+      "recall": 0.5086206896551724,
+      "f1-score": 0.43733069770847066,
+      "support": 348.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      27,
+      148
+    ],
+    [
+      23,
+      150
+    ]
+  ],
+  "trained_at": "2026-04-15T21:43:12.360376+00:00"
+}

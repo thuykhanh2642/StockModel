@@ -25,6 +25,8 @@ def Technical_Indicators(data: pd.DataFrame) -> pd.DataFrame:
     tech_features['BB_width'] = (rolling_std * 2) / rolling_mean
     return tech_features"""
 
+    return tech_features
+
 
 
 def calculate_features(data: pd.DataFrame) -> pd.DataFrame:
