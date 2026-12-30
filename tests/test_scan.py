@@ -142,12 +142,93 @@ def test_unusable_quotes_are_labelled(overrides, now, status):
     assert row.gap_pct is None or status == Status.STALE
 
 
+def split_action(ratio: str, effective: datetime, kind: str = "SPLIT") -> list[dict]:
+    meta = {"eventType": kind, "splitRatio": ratio, "dateEpochMs": effective.timestamp() * 1000}
+    return [{"header": "Stock split", "meta": meta}]
+
+
+def split_row(close, price, yahoo, ratio=None, effective=None, **extra):
+    """A quote whose previous close may still be from before today's split."""
+    actions = split_action(ratio, effective or at(0)) if ratio else []
+    extra = {"preMarketChangePercent": yahoo, "corporateActions": actions, **extra}
+    raw = quote(regularMarketPrice=close, preMarketPrice=price, **extra)
+    return classify(LISTING, raw, at(8), freshness_minutes=5)
+
+
+@pytest.mark.parametrize(
+    "close, price, yahoo, ratio, gap, adjusted, name",
+    [
+        # Real figures from 2026-12-29, when JEM and BOXL ranked first and second.
+        (0.2476, 5.30, 7.027, "1:20", 7.03, 4.952, "1-for-20 reverse split"),
+        (0.1552, 1.8115, -2.733, "1:12", -2.73, 1.8624, "1-for-12 reverse split"),
+        (0.0484, 3.95, 2.0145, "1:80", 2.01, 3.872, "1-for-80 reverse split"),
+        # A forward split, and one where Yahoo has already adjusted the close.
+        (1000.0, 103.0, 3.0, "10:1", 3.0, 100.0, "10-for-1 split"),
+        (4.952, 5.30, 7.027, "1:20", 7.03, 4.952, "1-for-20 reverse split"),
+        # Without Yahoo's own figure, the close nearest the price is used.
+        (0.2476, 5.30, None, "1:20", 7.03, 4.952, "1-for-20 reverse split"),
+        # A 5% stock dividend is a small split.
+        (105.0, 110.0, 10.0, "1.05:1", 10.0, 100.0, "1.05-for-1 split"),
+    ],
+)
+def test_split_mornings_use_the_adjusted_close(close, price, yahoo, ratio, gap, adjusted, name):
+    row = split_row(close, price, yahoo, ratio)
+    assert row.status == Status.FRESH and row.split == name
+    assert row.gap_pct == pytest.approx(gap, abs=0.05)
+    assert row.previous_close == pytest.approx(adjusted)
+
+
+def test_large_real_gaps_are_left_alone():
+    row = split_row(0.399, 1.43, 258.4)  # WIMI, 2026-12-17: no split
+    assert row.gap_pct == pytest.approx(258.4, abs=0.1) and row.split is None
+
+
+@pytest.mark.parametrize("effective", [at(0, day=1), at(0, day=3)])
+def test_splits_on_other_days_change_nothing(effective):
+    row = split_row(100.0, 110.0, 10.0, "1:20", effective)
+    assert row.gap_pct == pytest.approx(10.0) and row.split is None
+
+
+def test_split_dated_over_a_weekend_counts_on_monday():
+    friday, saturday, monday = at(16, day=4), at(0, day=5), at(8, day=7)
+    raw = quote(
+        regularMarketPrice=0.5,
+        regularMarketTime=friday.timestamp(),
+        preMarketPrice=5.5,
+        preMarketTime=monday.timestamp(),
+        preMarketChangePercent=10.0,
+        corporateActions=split_action("1:10", saturday),
+    )
+    assert classify(LISTING, raw, monday, 5).gap_pct == pytest.approx(10.0)
+
+
+def test_unexplained_close_is_left_out_and_counted():
+    doubtful = split_row(0.2476, 5.30, 7.027)  # the same jump, but no split listed
+    wrong = split_row(0.2476, 5.30, 7.027, "1:3")  # a split that does not explain it
+    for row in (doubtful, wrong):
+        assert row.status == Status.DOUBTFUL_CLOSE
+        assert row.gap_pct is None and row.previous_close is None
+    assert rank([doubtful, wrong], Settings()) == ([], {})
+
+
+@pytest.mark.parametrize(
+    "actions",
+    [None, "x", [None], [{}], [{"meta": {"eventType": "SPLIT"}}], split_action("0:1", at(0))]
+    + [split_action("1-20", at(0)), split_action("nan:1", at(0)), split_action("1:20", at(0), "X")],
+)
+def test_malformed_corporate_actions_are_ignored(actions):
+    row = classify(LISTING, quote(corporateActions=actions), at(8), 5)
+    assert row.gap_pct == pytest.approx(10.0) and row.split is None
+
+
 def test_rank_filters_and_sorts_by_size_of_move():
     settings = Settings(maximum_candidates=2)
 
     def row(symbol, price, **extra):
         listing = Listing(symbol=symbol, name=symbol, exchange="Nasdaq")
-        return classify(listing, quote(symbol=symbol, preMarketPrice=price, **extra), at(8), 5)
+        change = (price / extra.get("regularMarketPrice", 100.0) - 1) * 100
+        raw = quote(symbol=symbol, preMarketPrice=price, preMarketChangePercent=change, **extra)
+        return classify(listing, raw, at(8), 5)
 
     rows = [
         row("UP", 112.0),  # +12%

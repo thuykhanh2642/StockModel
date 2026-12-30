@@ -27,6 +27,7 @@ from market_screener.diagnostics import (
     NEW_YORK,
 )
 from market_screener.evidence import EvidenceSet
+from market_screener.market import MarketCheck, market_line
 from market_screener.models import ModelListError, available_models
 from market_screener.settings import (
     DEFAULT_MODELS,
@@ -203,6 +204,7 @@ WATCH_STATUS = {
     "Stale": "Stale price",
     "No premarket price today": "No premarket trading yet",
     "No previous close": "No previous close",
+    "Previous close in doubt": "Previous close in doubt",
     "Not a stock": "Not a stock or ETF",
     "No quote returned": "Not found on Yahoo Finance",
     "Retrieval failed": "Could not fetch",
@@ -212,12 +214,12 @@ WATCH_STATUS = {
 def watch_status(quote: dict, movers: dict[str, int], minimum_gap: float) -> str:
     """Where a watchlist stock stood in a scan, in a few words."""
     if rank := movers.get(quote["symbol"]):
-        return f"Mover #{rank}"
+        return f"Mover #{rank}{', split today' if quote.get('split') else ''}"
     if quote["status"] == "Fresh":
         gap = quote.get("gap_pct")
         if gap is not None and abs(gap) >= minimum_gap and not quote.get("watchlist"):
             return "Not a mover: added after this scan"
-        return f"Under the {minimum_gap:g}% gap"
+        return f"Under the {minimum_gap:g}% gap{', split today' if quote.get('split') else ''}"
     return WATCH_STATUS.get(quote["status"], quote["status"])
 
 
@@ -774,6 +776,17 @@ def conditions(summary: dict | None, settings: Settings) -> None:
         if failed
         else ""
     )
+    market = MarketCheck.model_validate(summary["market"]) if summary.get("market") else None
+    market_note = (
+        f"<div class='ms-filters'>{html.escape(market_line(market))}</div>"
+        if market and not market.warning
+        else ""
+    )
+    if doubtful := counts.get("Previous close in doubt", 0):
+        failed_note += (
+            f"<span class='ms-warn'>{plural(doubtful, 'stock')} left out: the previous close "
+            "does not match Yahoo's own figure</span>"
+        )
     st.html(
         f"<div class='ms-panel'>"
         f"<div class='ms-verdict{' ms-low' if low else ''}'>{html.escape(verdict)}</div>"
@@ -795,7 +808,7 @@ def conditions(summary: dict | None, settings: Settings) -> None:
         f"<span><i class='ms-key ms-stale'></i>Stale <b>{stale:,}</b></span>"
         f"<span><i class='ms-key ms-none'></i>No premarket price <b>{missing:,}</b></span>"
         f"<span><i class='ms-key ms-other'></i>Not a stock or not checked <b>{other:,}</b></span>"
-        f"</div><div class='ms-filters'>{html.escape(filters)}</div></div>"
+        f"</div>{market_note}<div class='ms-filters'>{html.escape(filters)}</div></div>"
     )
 
 
@@ -929,6 +942,38 @@ def research_notice(scan_id: int, summary: dict, rows: list[dict], settings: Set
         st.rerun()
 
 
+def market_warning(summary: dict) -> None:
+    """Above everything else, when the whole market is moving more than it normally does."""
+    check = MarketCheck.model_validate(summary["market"]) if summary.get("market") else None
+    if check is None or not check.warning:
+        return
+    parts = [
+        "<div class='ms-panel ms-writeup' role='alert'>",
+        f"<div class='ms-verdict ms-low'>{html.escape(market_line(check))}</div>",
+        "<p>A stock that gapped may just be moving with the market. In testing, only about 4 in "
+        "10 large stocks closed within their normal range on days like this, against 8 in 10 "
+        "normally. It says moves are large, not which way they go next.</p>",
+    ]
+    if check.headlines:
+        parts.append("<div class='ms-sub'>Market headlines that may explain it</div><ol>")
+        for item in check.headlines:
+            title = html.escape(item.title)
+            if item.url.startswith("https://"):
+                title = (
+                    f"<a href='{html.escape(item.url, quote=True)}' target='_blank' "
+                    f"rel='noopener noreferrer'>{title}</a>"
+                )
+            parts.append(f"<li>{title}{source_line(item.model_dump())}</li>")
+        parts.append("</ol>")
+    else:
+        parts.append(
+            "<p class='ms-unc'>No clear market-wide headline since the last close.</p>"
+            if check.headlines_complete
+            else "<p class='ms-unc'>Market headlines could not be fetched.</p>"
+        )
+    st.html("".join([*parts, "</div>"]))
+
+
 def show_scan(scan_id: int, settings: Settings, previous_id: int | None = None) -> None:
     summary = scan_summary(scan_id)
     if summary is None:
@@ -936,6 +981,7 @@ def show_scan(scan_id: int, settings: Settings, previous_id: int | None = None) 
         st.warning("This scan was deleted.")
         return
     rows = scan_candidates(scan_id)
+    market_warning(summary)
     conditions(summary, settings)
     watchlist_section(scan_id, settings)  # your own stocks first, then the movers
     if not rows:
@@ -1068,6 +1114,12 @@ def write_up(item: dict, missing_reason: str = "") -> None:
         f"{shown(quote.get('premarket_price'), '{:.2f}')} at "
         f"{clock_et(quote.get('premarket_time'))} ET</div>",
     ]
+    if quote.get("split"):
+        parts.append(
+            f"<p class='ms-srcnote'>{html.escape(quote['split'].capitalize())} today. The gap is "
+            f"measured from the adjusted previous close, "
+            f"{shown(quote.get('previous_close'), '{:.2f}')}.</p>"
+        )
     if analysis is None:
         parts.append(f"<p class='ms-unc'>{html.escape(missing_reason)}</p>")
     else:

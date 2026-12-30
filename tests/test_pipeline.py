@@ -196,3 +196,9 @@ def test_reusable_saved_news():
     assert reusable(evidence(complete=True, items=[item]))
     assert reusable(evidence(complete=True, web_search="not set up"))
     assert not reusable(evidence(complete=True, web_search="rate limited"))
+
+
+def test_write_up_is_told_about_a_split():
+    split = row("ACME", 7.0).model_copy(update={"split": "1-for-20 reverse split"})
+    assert "adjusted for today's 1-for-20 reverse split" in move_for(split).description
+    assert "split" not in move_for(row("ACME", 7.0)).description

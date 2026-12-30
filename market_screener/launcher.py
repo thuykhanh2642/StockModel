@@ -186,6 +186,10 @@ def scan_command(
     print(f"Coverage: {result.status_counts}")
     if result.filtered_out:
         print(f"Filtered out: {result.filtered_out}")
+    if result.market:
+        from market_screener.market import MarketCheck, market_line
+
+        print(market_line(MarketCheck.model_validate(result.market)))
     # Feasibility check: our gap should match Yahoo's own premarket change percent.
     compared = [r for r in result.rows if r.gap_pct is not None and r.yahoo_change_pct is not None]
     if compared:
@@ -197,6 +201,7 @@ def scan_command(
         print(
             f"  {row.symbol:<7} {row.gap_pct:+7.2f}%  ${row.premarket_price:<9.2f} "
             f"{age:4.1f} min old  {row.name[:50]}"
+            f"{f'  ({row.split} today)' if row.split else ''}"
         )
     if result.watchlist:
         movers = {row.symbol for row in result.candidates}

@@ -11,7 +11,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from datetime import time as clock
 from enum import StrEnum
 
@@ -23,6 +23,9 @@ from market_screener.universe import Listing
 
 QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
 QuoteFetcher = Callable[[list[str]], list[dict]]
+# How far our previous close may sit from the one behind Yahoo's own percentage (log scale,
+# about 22%). In 19,054 saved gaps, every larger difference but one was a split.
+CLOSE_TOLERANCE = 0.2
 
 
 class Status(StrEnum):
@@ -30,6 +33,7 @@ class Status(StrEnum):
     STALE = "Stale"
     NO_PREMARKET = "No premarket price today"
     NO_PREVIOUS_CLOSE = "No previous close"
+    DOUBTFUL_CLOSE = "Previous close in doubt"
     NOT_STOCK = "Not a stock"
     NO_QUOTE = "No quote returned"
     FAILED = "Retrieval failed"
@@ -42,7 +46,8 @@ class QuoteRow(BaseModel):
     status: Status
     quote_type: str | None = None
     market_state: str | None = None
-    previous_close: float | None = None
+    previous_close: float | None = None  # on the same share basis as the premarket price
+    split: str | None = None  # "1-for-20 reverse split" when one takes effect today
     premarket_price: float | None = None
     premarket_time: datetime | None = None
     gap_pct: float | None = None
@@ -68,6 +73,7 @@ class ScanResult(BaseModel):
     candidates: list[QuoteRow]
     rows: list[QuoteRow]
     watchlist: list[QuoteRow] = []  # every watchlist stock, in watchlist order
+    market: dict | None = None  # the morning market check (market.MarketCheck), when it ran
 
 
 def fetch_yahoo_quotes(symbols: list[str]) -> list[dict]:
@@ -100,6 +106,46 @@ def previous_close(quote: dict, today) -> float | None:
     if regular_time and regular_time.astimezone(NEW_YORK).date() < today:
         return _number(quote.get("regularMarketPrice"))
     return _number(quote.get("regularMarketPreviousClose"))
+
+
+def _split_today(quote: dict, today: date) -> tuple[str, float] | None:
+    """A split taking effect since the last session: its name and what it does to the price.
+
+    Yahoo lists splits weeks ahead as "new:old" shares, so 1:20 multiplies the price by 20.
+    """
+    last = _timestamp(quote.get("regularMarketTime"))
+    last_session = last.astimezone(NEW_YORK).date() if last else today
+    actions = quote.get("corporateActions")
+    for action in actions if isinstance(actions, list) else []:
+        meta = action.get("meta") if isinstance(action, dict) else None
+        if not isinstance(meta, dict) or meta.get("eventType") != "SPLIT":
+            continue
+        try:
+            new, old = (float(part) for part in str(meta["splitRatio"]).split(":"))
+            effective = datetime.fromtimestamp(meta["dateEpochMs"] / 1000, NEW_YORK).date()
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            continue
+        if not (math.isfinite(new) and math.isfinite(old) and new > 0 and old > 0):
+            continue
+        if effective == today or last_session < effective < today:
+            return f"{new:g}-for-{old:g} {'reverse ' if old > new else ''}split", old / new
+    return None
+
+
+def _same_basis(
+    close: float, price: float, yahoo_change: float | None, split: tuple[str, float] | None
+) -> float | None:
+    """The previous close on today's share basis, or None when the figures cannot be squared.
+
+    On the morning of a split, Yahoo still gives the close from before it, but works out its own
+    percentage from the adjusted close. That percentage shows which basis the close is on.
+    """
+    options = [close, close * split[1]] if split else [close]
+    known = yahoo_change is not None and yahoo_change > -100
+    target = price / (1 + yahoo_change / 100) if known else price
+    best = min(options, key=lambda option: abs(math.log(option / target)))
+    # Without Yahoo's figure, the option nearest the premarket price is the best available guess.
+    return best if not known or abs(math.log(best / target)) <= CLOSE_TOLERANCE else None
 
 
 def classify(
@@ -137,6 +183,12 @@ def classify(
     row.premarket_price, row.premarket_time = price, stamp
     if not row.previous_close:
         row.status = Status.NO_PREVIOUS_CLOSE
+        return row
+    split = _split_today(quote, today)
+    row.split = split[0] if split else None
+    row.previous_close = _same_basis(row.previous_close, price, row.yahoo_change_pct, split)
+    if row.previous_close is None:
+        row.status = Status.DOUBTFUL_CLOSE
         return row
     row.gap_pct = (price / row.previous_close - 1) * 100
     age = (now - stamp).total_seconds()

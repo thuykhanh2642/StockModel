@@ -217,3 +217,15 @@ def test_picked_scan_stays_when_the_minutes_ago_labels_change(app, tmp_path, mon
     assert not app.exception
     assert next(box for box in app.selectbox if box.label == "Showing scan").value == older_id
     assert any(item.value.startswith("Showing OLD.") for item in app.caption)
+
+
+def test_page_explains_splits_and_counts_doubtful_stocks(app, tmp_path):
+    mover = row("ACME", 7.0).model_copy(update={"split": "1-for-20 reverse split"})
+    result = scan_result(mover)
+    result.status_counts["Previous close in doubt"] = 2
+    save_scan(result, tmp_path)
+    app.run()
+    assert not app.exception
+    page = html_text(app)
+    assert "1-for-20 reverse split today." in page and "10.00" in page
+    assert "2 stocks left out" in page

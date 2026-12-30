@@ -23,6 +23,7 @@ from market_screener.evidence import (
     fetch_yahoo_news,
     gather_evidence,
 )
+from market_screener.market import check_market
 from market_screener.scan import QuoteRow, ScanResult, run_scan
 from market_screener.settings import Provider as ProviderChoice
 from market_screener.settings import Settings
@@ -84,6 +85,7 @@ def scan_and_save(
     result = run_scan(
         listings, settings, batch_size=batch_size, workers=workers, on_progress=on_progress
     )
+    result.market = check_market(result).model_dump(mode="json")
     path = output or scan_json_path(result.started_at)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(result.model_dump_json(indent=2), "utf-8")
@@ -92,13 +94,14 @@ def scan_and_save(
 
 def move_for(row: QuoteRow) -> Move:
     as_of = row.premarket_time.astimezone(NEW_YORK)
+    split = f"; previous close adjusted for today's {row.split}" if row.split else ""
     return Move(
         symbol=row.symbol,
         name=row.name,
         change_pct=row.gap_pct,
         price=row.premarket_price,
         previous_close=row.previous_close,
-        description=f"premarket gap, price as of {as_of:%H:%M} ET",
+        description=f"premarket gap, price as of {as_of:%H:%M} ET{split}",
     )
 
 
