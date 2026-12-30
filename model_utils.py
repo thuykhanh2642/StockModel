@@ -9,6 +9,8 @@ from Features import calculate_features
 MODEL_DIR = "saved_models"
 RESULTS_DIR = "ResultsCSV"
 HOLDOUT_RATIO = 0.2
+MIN_ROWS = 400  # below this, neither the search nor the test means anything
+MODEL_VERSION = 2  # raise when features or labels change, so older saved models are not used by mistake
 
 
 def build_supervised_dataset(df: pd.DataFrame) -> pd.DataFrame:
@@ -58,20 +60,18 @@ def get_feature_columns(dataset: pd.DataFrame) -> list[str]:
 
 
 def split_train_holdout(dataset: pd.DataFrame, holdout_ratio: float = HOLDOUT_RATIO) -> tuple[pd.DataFrame, pd.DataFrame]:
-    if len(dataset) < 10:
-        raise ValueError("Not enough rows to create a reliable train/holdout split.")
+    if len(dataset) < MIN_ROWS:
+        raise ValueError(f"Not enough price history: {len(dataset)} usable days, and at least {MIN_ROWS} are needed.")
 
     holdout_size = max(1, int(len(dataset) * holdout_ratio))
     train_size = len(dataset) - holdout_size
-    if train_size < 8:
-        raise ValueError("Training split is too small for time-series validation.")
 
     train_df = dataset.iloc[:train_size].copy()
     holdout_df = dataset.iloc[train_size:].copy()
     return train_df, holdout_df
 
 
-def build_prediction_results(dataset: pd.DataFrame, predictions) -> pd.DataFrame:
+def build_prediction_results(dataset: pd.DataFrame, predictions, chances=None) -> pd.DataFrame:
     results_df = pd.DataFrame({
         "Feature_Date": dataset["Date"].values,
         "Prediction_Date": dataset["Prediction_Date"].values,
@@ -80,6 +80,8 @@ def build_prediction_results(dataset: pd.DataFrame, predictions) -> pd.DataFrame
         "Actual_Price_Change": dataset["Target"].values,
         "Predicted_Price_Change": predictions,
     })
+    if chances is not None:
+        results_df["Chance_Up"] = chances
     results_df["Date"] = results_df["Prediction_Date"]
     return results_df
 

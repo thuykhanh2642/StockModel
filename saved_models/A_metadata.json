@@ -1,0 +1,75 @@
+{
+  "model_version": 2,
+  "stock_symbol": "A",
+  "label_definition": "Predict whether the next trading day's close is higher than the current day's close.",
+  "score_definition": "Improvement in log loss over one constant guess. Zero means no better.",
+  "best_cv_score": -0.002386272889863883,
+  "best_parameters": {
+    "n_estimators": 200,
+    "min_samples_leaf": 120,
+    "max_features": 0.5,
+    "max_depth": 2
+  },
+  "feature_columns": [
+    "return_1",
+    "return_2",
+    "return_5",
+    "return_10",
+    "return_20",
+    "return_60",
+    "vs_average_20",
+    "vs_average_60",
+    "volatility",
+    "volatility_change",
+    "band_position",
+    "rsi",
+    "day_range",
+    "gap",
+    "volume_change"
+  ],
+  "training_rows": 1960,
+  "holdout_rows": 490,
+  "holdout_start_feature_date": "2025-01-15",
+  "holdout_start_prediction_date": "2025-01-16",
+  "holdout_end_prediction_date": "2026-12-29",
+  "holdout_auc": 0.5239249595974742,
+  "holdout_skill": 0.0037351237831018125,
+  "classification_report": {
+    "0": {
+      "precision": 0.5238095238095238,
+      "recall": 0.18106995884773663,
+      "f1-score": 0.2691131498470948,
+      "support": 243.0
+    },
+    "1": {
+      "precision": 0.5098522167487685,
+      "recall": 0.8380566801619433,
+      "f1-score": 0.6339969372128637,
+      "support": 247.0
+    },
+    "accuracy": 0.5122448979591837,
+    "macro avg": {
+      "precision": 0.5168308702791462,
+      "recall": 0.50956331950484,
+      "f1-score": 0.4515550435299792,
+      "support": 490.0
+    },
+    "weighted avg": {
+      "precision": 0.5167739016788981,
+      "recall": 0.5122448979591837,
+      "f1-score": 0.453044365111064,
+      "support": 490.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      44,
+      199
+    ],
+    [
+      40,
+      207
+    ]
+  ],
+  "trained_at": "2026-12-30T04:29:51.818986+00:00"
+}

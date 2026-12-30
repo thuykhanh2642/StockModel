@@ -1,0 +1,11 @@
+Iteration,Score,Parameters
+1,-0.003505412562772947,"{'n_estimators': 200, 'min_samples_leaf': 120, 'max_features': 'sqrt', 'max_depth': 5}"
+2,-0.0021908467264143195,"{'n_estimators': 200, 'min_samples_leaf': 80, 'max_features': 'sqrt', 'max_depth': 2}"
+3,-0.005250646422816585,"{'n_estimators': 300, 'min_samples_leaf': 40, 'max_features': 'sqrt', 'max_depth': 2}"
+4,-0.003504862075704973,"{'n_estimators': 200, 'min_samples_leaf': 120, 'max_features': 'sqrt', 'max_depth': 6}"
+5,-0.00942617162713164,"{'n_estimators': 200, 'min_samples_leaf': 60, 'max_features': 0.5, 'max_depth': 6}"
+6,-0.002967234697953591,"{'n_estimators': 200, 'min_samples_leaf': 60, 'max_features': 'sqrt', 'max_depth': 2}"
+7,-0.008938631643806882,"{'n_estimators': 300, 'min_samples_leaf': 120, 'max_features': None, 'max_depth': 6}"
+8,-0.002967234697953591,"{'n_estimators': 200, 'min_samples_leaf': 60, 'max_features': 'sqrt', 'max_depth': 2}"
+9,-0.009382986431213913,"{'n_estimators': 300, 'min_samples_leaf': 60, 'max_features': 0.5, 'max_depth': 6}"
+10,-0.007976078252101605,"{'n_estimators': 200, 'min_samples_leaf': 20, 'max_features': 0.5, 'max_depth': 2}"

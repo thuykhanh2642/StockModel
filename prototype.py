@@ -245,7 +245,7 @@ def load_tickers():
 
 @st.cache_data(ttl=900, show_spinner=False)
 def load_stock_history(ticker):
-    df = retrieveStock(ticker, end_date="2024-01-01")
+    df = retrieveStock(ticker)
     if df is None or df.empty:
         return pd.DataFrame()
 
@@ -373,8 +373,8 @@ def render_training_live_section(stock_symbol):
             best_score = search_log["Score"].max()
             metric_cols = st.columns(3)
             metric_cols[0].metric("Iterations", int(latest_row["Iteration"]))
-            metric_cols[1].metric("Latest F1", f"{latest_row['Score']:.4f}")
-            metric_cols[2].metric("Best F1", f"{best_score:.4f}")
+            metric_cols[1].metric("Latest Score", f"{latest_row['Score']:.4f}")
+            metric_cols[2].metric("Best Score", f"{best_score:.4f}")
             st.plotly_chart(plot_training_scores(search_log), use_container_width=True)
             st.caption(f"Latest parameter sample: {latest_row['Parameters']}")
         st.markdown("</div>", unsafe_allow_html=True)
@@ -448,9 +448,9 @@ with right_col:
         st.metric("Status", "Idle")
         metadata = load_training_metadata(selected_stock)
         if metadata:
-            st.metric("Last Best CV F1", f"{metadata['best_cv_score']:.4f}")
+            st.metric("Last Search Score", f"{metadata['best_cv_score']:.4f}")
         else:
-            st.metric("Last Best CV F1", "N/A")
+            st.metric("Last Search Score", "N/A")
 
     execute_clicked = st.button("Execute", key="execute_button", use_container_width=True)
     if st.session_state.is_training:

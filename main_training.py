@@ -7,14 +7,15 @@ import threading
 import time
 
 import joblib
+import numpy as np
 import pandas as pd
-from scipy.stats import randint
 from sklearn.base import clone
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import classification_report, confusion_matrix
-from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit
+from sklearn.metrics import classification_report, confusion_matrix, log_loss, roc_auc_score
+from sklearn.model_selection import ParameterSampler, TimeSeriesSplit
 
 from model_utils import (
+    MODEL_VERSION,
     build_prediction_results,
     build_supervised_dataset,
     get_artifact_paths,
@@ -53,113 +54,115 @@ def stopwatch(stop_event: threading.Event):
         sys.stdout.flush()
 
 
-def random_grid():
-    return {
-        "n_estimators": randint(50, 501),
-        "max_depth": [None, 10, 15, 20, 30, 40, 50, 70, 100, 150, 200],
-        "min_samples_split": randint(2, 51),
-        "min_samples_leaf": randint(1, 31),
-        "max_features": ["sqrt", "log2", None],
-        "class_weight": ["balanced", None],
-    }
+REFIT_DAYS = 63  # about three months
+SEARCH_FOLDS = 5
+SAMPLES_PER_ROUND = 3
+
+# Shallow trees with large leaves: daily moves are mostly noise, and deeper trees memorise it.
+SEARCH_SPACE = {
+    "n_estimators": [200, 300],
+    "max_depth": [2, 3, 4, 5, 6],
+    "min_samples_leaf": [20, 40, 60, 80, 120],
+    "max_features": ["sqrt", 0.5, None],
+}
+
+
+def skill(y_true, chances, constant):
+    """How much better than one constant guess the chances were, in log loss. Zero means no better."""
+    guess = log_loss(y_true, np.full(len(y_true), constant), labels=[0, 1])
+    return 1 - log_loss(y_true, chances, labels=[0, 1]) / guess
+
+
+def cross_validate(model, X, y):
+    """Average skill over folds that always train on the past and test on what followed."""
+    scores = []
+    for past, future in TimeSeriesSplit(n_splits=SEARCH_FOLDS).split(X):
+        fitted = clone(model).fit(X.iloc[past], y.iloc[past])
+        scores.append(skill(y.iloc[future], fitted.predict_proba(X.iloc[future])[:, 1], y.iloc[past].mean()))
+    return float(np.mean(scores))
+
+
+def walk_forward(model, X, y, first_test_row):
+    """Predict each test day the way the model is used: refit every quarter on everything before it."""
+    chances = []
+    for start in range(first_test_row, len(X), REFIT_DAYS):
+        fitted = clone(model).fit(X.iloc[:start], y.iloc[:start])
+        chances.append(fitted.predict_proba(X.iloc[start:start + REFIT_DAYS])[:, 1])
+    return np.concatenate(chances)
 
 
 def train_and_evaluate_model(df, stock_symbol, stop_event=None, max_iterations=None):
+    """Search settings on the older 80% of days, test on the newest 20%, then fit on everything and save."""
     stop_event = stop_event or threading.Event()
     artifact_paths = get_artifact_paths(stock_symbol)
 
     dataset = build_supervised_dataset(df)
     feature_columns = get_feature_columns(dataset)
     train_df, holdout_df = split_train_holdout(dataset)
-
-    X_train = train_df[feature_columns]
-    y_train = train_df["Target"]
-    X_holdout = holdout_df[feature_columns]
+    X, y = dataset[feature_columns], dataset["Target"]
+    X_train, y_train = train_df[feature_columns], train_df["Target"]
     y_holdout = holdout_df["Target"]
-
-    n_splits = min(8, len(train_df) - 1)
-    if n_splits < 2:
-        raise ValueError("Not enough training rows for time-series cross-validation.")
 
     print(
         f"Start training for {stock_symbol}. "
-        f"Optimizing on {len(train_df)} rows and holding out {len(holdout_df)} rows."
+        f"Searching on {len(train_df)} days and testing on the {len(holdout_df)} days after them."
     )
 
     timer_thread = threading.Thread(target=stopwatch, args=(stop_event,), daemon=True)
     timer_thread.start()
 
     training_log_rows = []
-    best_model = None
-    best_score = float("-inf")
     best_parameters = None
+    best_score = float("-inf")
     iteration = 0
 
     try:
         while not stop_event.is_set():
             iteration += 1
-            search = RandomizedSearchCV(
-                RandomForestClassifier(random_state=42),
-                random_grid(),
-                n_iter=3,
-                cv=TimeSeriesSplit(n_splits=n_splits),
-                scoring="f1",
-                n_jobs=1,
-                random_state=int(time.time()),
-                verbose=0,
-            )
-            search.fit(X_train, y_train)
+            round_best = (float("-inf"), None)
+            for parameters in ParameterSampler(SEARCH_SPACE, SAMPLES_PER_ROUND, random_state=iteration):
+                model = RandomForestClassifier(random_state=42, **parameters)
+                round_best = max(round_best, (cross_validate(model, X_train, y_train), parameters), key=lambda r: r[0])
 
-            training_log_rows.append({
-                "Iteration": iteration,
-                "Score": search.best_score_,
-                "Parameters": str(search.best_params_),
-            })
+            score, parameters = round_best
+            training_log_rows.append({"Iteration": iteration, "Score": score, "Parameters": str(parameters)})
             save_dataframe(pd.DataFrame(training_log_rows), artifact_paths["search_log"])
 
-            if search.best_score_ > best_score:
-                best_model = search.best_estimator_
-                best_parameters = search.best_params_
-                best_score = search.best_score_
-                print(f"\nNew best cross-validation f1 for {stock_symbol}: {best_score:.4f}")
-                print(f"Best parameters: {best_parameters}")
+            if score > best_score:
+                best_score, best_parameters = score, parameters
+                print(f"\nBest so far for {stock_symbol}: {best_score:+.2%} against a constant guess, {parameters}")
 
             if max_iterations is not None and iteration >= max_iterations:
                 break
-
     finally:
         stop_event.set()
         timer_thread.join(timeout=1)
 
     results_df = pd.DataFrame(training_log_rows)
-    if not results_df.empty:
-        save_dataframe(results_df, artifact_paths["search_log"])
-
-    if best_model is None:
-        print("\nTraining stopped before a model finished fitting.")
+    if best_parameters is None:
+        print("\nTraining stopped before the first round finished.")
         return results_df, None, feature_columns
 
-    holdout_predictions = best_model.predict(X_holdout)
-    holdout_results = build_prediction_results(holdout_df, holdout_predictions)
-    save_dataframe(holdout_results, artifact_paths["holdout_results"])
+    best_model = RandomForestClassifier(random_state=42, **best_parameters)
+    chances = walk_forward(best_model, X, y, len(train_df))
+    predictions = (chances > 0.5).astype(int)
+    save_dataframe(build_prediction_results(holdout_df, predictions, chances), artifact_paths["holdout_results"])
+    matrix = confusion_matrix(y_holdout, predictions, labels=[0, 1])
 
-    report_dict = classification_report(y_holdout, holdout_predictions, output_dict=True)
-    report_text = classification_report(y_holdout, holdout_predictions)
-    matrix = confusion_matrix(y_holdout, holdout_predictions)
-
-    print("\nHoldout Classification Report:")
-    print(report_text)
-    print("Holdout Confusion Matrix:")
+    print("\nTest on days the search never saw:")
+    print(classification_report(y_holdout, predictions, zero_division=0))
     print(matrix)
 
-    deployment_model = clone(best_model)
-    deployment_model.fit(dataset[feature_columns], dataset["Target"])
-    joblib.dump(deployment_model, artifact_paths["model"])
-    print(f"\nDeployment model saved as {artifact_paths['model']}.")
+    deployment_model = clone(best_model).fit(X, y)
+    joblib.dump(deployment_model, f"{artifact_paths['model']}.tmp")
+    os.replace(f"{artifact_paths['model']}.tmp", artifact_paths["model"])
+    print(f"\nModel saved as {artifact_paths['model']}.")
 
     metadata = {
+        "model_version": MODEL_VERSION,
         "stock_symbol": stock_symbol,
         "label_definition": "Predict whether the next trading day's close is higher than the current day's close.",
+        "score_definition": "Improvement in log loss over one constant guess. Zero means no better.",
         "best_cv_score": best_score,
         "best_parameters": best_parameters,
         "feature_columns": feature_columns,
@@ -168,9 +171,11 @@ def train_and_evaluate_model(df, stock_symbol, stop_event=None, max_iterations=N
         "holdout_start_feature_date": str(holdout_df["Date"].iloc[0].date()),
         "holdout_start_prediction_date": str(holdout_df["Prediction_Date"].iloc[0].date()),
         "holdout_end_prediction_date": str(holdout_df["Prediction_Date"].iloc[-1].date()),
-        "classification_report": report_dict,
+        "holdout_auc": float(roc_auc_score(y_holdout, chances)) if y_holdout.nunique() == 2 else None,
+        "holdout_skill": skill(y_holdout, chances, y_train.mean()),
+        "classification_report": classification_report(y_holdout, predictions, output_dict=True, zero_division=0),
         "confusion_matrix": matrix.tolist(),
-        "trained_at": pd.Timestamp.utcnow().isoformat(),
+        "trained_at": pd.Timestamp.now(tz="UTC").isoformat(),
     }
     save_training_metadata(stock_symbol, metadata)
 
@@ -185,7 +190,7 @@ def main():
 
     try:
         print(f"\nTraining started for {stock_symbol}...\n")
-        df = retrieveStock(stock_symbol, end_date="2024-01-01")
+        df = retrieveStock(stock_symbol)
         if df is None or df.empty:
             print(
                 f"Error: No data retrieved for {stock_symbol}. "

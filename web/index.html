@@ -55,6 +55,7 @@
         <div class="results" id="results" role="listbox" aria-label="Matching stocks" hidden></div>
       </div>
       <ul class="tickers" id="tickers"></ul>
+      <p class="fresh" id="fresh" role="status"></p>
     </nav>
 
     <main class="main">
@@ -85,7 +86,7 @@
             <button class="ib" id="save-btn" popovertarget="save" aria-label="Save chart or prices" title="Save chart or prices"><svg class="icon"><use href="#i-image"/></svg></button>
             <button class="ib" id="full" aria-label="Full screen" title="Full screen  (F)"><svg class="icon"><use href="#i-full"/></svg></button>
             <button class="ib" id="help-btn" popovertarget="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts  (?)"><svg class="icon"><use href="#i-help"/></svg></button>
-            <button class="ib" id="panel-btn" aria-label="Show or hide the model panel" title="Model panel  (M)" aria-pressed="true"><svg class="icon"><use href="#i-panel"/></svg></button>
+            <button class="ib" id="panel-btn" aria-label="Show or hide the forecast panel" title="Forecast panel  (M)" aria-pressed="true"><svg class="icon"><use href="#i-panel"/></svg></button>
           </div>
         </div>
 
@@ -113,7 +114,7 @@
       </section>
     </main>
 
-    <aside class="panel" id="panel" aria-label="Model"></aside>
+    <aside class="panel" id="panel" aria-label="Forecast"></aside>
   </div>
 
   <div class="pop" id="indicators" popover></div>

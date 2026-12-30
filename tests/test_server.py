@@ -1,38 +1,110 @@
-import shutil
+"""API tests. They run on made-up prices in a temporary folder and never go online."""
+
+import json
 import sys
 import time
 from pathlib import Path
 
+import joblib
+import numpy as np
 import pandas as pd
 import pytest
+from sklearn.ensemble import RandomForestClassifier
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import earnings  # noqa: E402
+import market  # noqa: E402
+import retrivingStock  # noqa: E402
 import server  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from Features import calculate_features  # noqa: E402
+from move_size import expected_range, outside_range, reaction_days, report_multiples, shared_widths  # noqa: E402
+from model_utils import MODEL_VERSION, build_supervised_dataset, get_feature_columns  # noqa: E402
 
 LOCAL = {"X-StockModel": "1"}
+TODAY = pd.Timestamp("2026-12-29")
+
+
+def prices(start, end, seed=0):
+    dates = pd.bdate_range(start, end)
+    rng = np.random.default_rng(seed)
+    close = 50 * np.exp(np.cumsum(rng.normal(0.0004, 0.015, len(dates))))
+    open_ = close * (1 + rng.normal(0, 0.005, len(dates)))
+    return pd.DataFrame({
+        "Date": dates, "Open": open_, "High": np.maximum(open_, close) * 1.01, "Low": np.minimum(open_, close) * 0.99,
+        "Close": close, "Adj Close": close * 0.98, "Volume": rng.integers(1_000_000, 5_000_000, len(dates)).astype(float),
+    })
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    """Work on copies, so tests never touch the real data or models."""
-    for name in ("Backup", "saved_models", "ResultsCSV"):
-        shutil.copytree(ROOT / name, tmp_path / name)
-    monkeypatch.setattr(server, "BACKUP_DIR", tmp_path / "Backup")
-    monkeypatch.setattr(server, "MODEL_DIR", tmp_path / "saved_models")
-    monkeypatch.setattr(server, "RESULTS_DIR", tmp_path / "ResultsCSV")
+def yahoo(monkeypatch):
+    """Stand-in for Yahoo: set yahoo["df"] to what it should return, or leave None for a failure."""
+    reply = {"df": None, "asked": [], "reports": None}
+
+    def fake_download(symbol, start, end, **kwargs):
+        reply["asked"].append(symbol)
+        if reply["df"] is None:
+            raise ConnectionError("offline")
+        df = reply["df"]
+        return df[(df["Date"] >= start) & (df["Date"] < end)].set_index("Date")
+
+    class FakeTicker:
+        def __init__(self, symbol):
+            pass
+
+        def get_earnings_dates(self, limit):
+            if isinstance(reply["reports"], Exception):
+                raise reply["reports"]
+            if reply["reports"] is None:
+                return None
+            return pd.DataFrame({"EPS": 1.0}, index=pd.DatetimeIndex(reply["reports"]).tz_localize("America/New_York"))
+
+    monkeypatch.setattr(earnings.yf, "Ticker", FakeTicker)
+    monkeypatch.setattr(retrivingStock.yf, "download", fake_download)
+    monkeypatch.setattr(retrivingStock.time, "sleep", lambda s: None)
+    monkeypatch.setattr(retrivingStock, "latest_session", lambda now=None: TODAY)
+    return reply
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch, yahoo):
+    for name, attribute in (("Backup", "BACKUP_DIR"), ("saved_models", "MODEL_DIR"), ("ResultsCSV", "RESULTS_DIR"), ("Earnings", "EARNINGS_DIR")):
+        (tmp_path / name).mkdir()
+        monkeypatch.setattr(server, attribute, tmp_path / name)
     monkeypatch.setattr(server, "training", server.Training())
     monkeypatch.chdir(tmp_path)
+
+    goog = prices("2017-01-03", "2023-12-29")
+    goog.to_csv("Backup/GOOG.csv", index=False)
+    goog.to_csv("Backup/GOOG_TEST.csv", index=False)
+    # The old layout: closes under Open, opens under Close, volume under Adj Close.
+    old = goog[["Date", "Close", "High", "Low", "Open", "Volume"]]
+    old.columns = ["Date", "Open", "High", "Low", "Close", "Adj Close"]
+    old.to_csv("Backup/NVDA.csv", index=False)
+    cme = goog.head(251).drop(columns="Adj Close").astype(object)
+    pd.concat([pd.DataFrame([{c: "CME" for c in cme.columns if c != "Date"}]), cme])[cme.columns].to_csv("Backup/CME.csv", index=False)
+
+    data = build_supervised_dataset(goog)
+    columns = get_feature_columns(data)
+    model = RandomForestClassifier(5, max_depth=3, random_state=0).fit(data[columns], data["Target"])
+    for symbol in ("GOOG", "NVDA"):
+        joblib.dump(model, f"saved_models/{symbol}.pkl")
+    Path("saved_models/GOOG_metadata.json").write_text(json.dumps({
+        "model_version": MODEL_VERSION, "holdout_auc": 0.51, "feature_columns": columns, "confusion_matrix": [[27, 148], [23, 150]], "best_cv_score": 0.52,
+        "holdout_start_prediction_date": "2022-08-12", "holdout_end_prediction_date": "2023-12-29"}))
+    # An older log format.
+    Path("ResultsCSV/NVDA_results.csv").write_text("Score,Params\n0.5,{}\n")
     return TestClient(server.app)
 
 
+# ---------- stocks ----------
+
 def test_every_saved_ticker_is_listed_with_a_price_and_date(client):
-    rows = client.get("/api/symbols").json()["symbols"]
-    assert len(rows) == 11
-    assert all(r["close"] > 0 and r["last_date"] for r in rows)
-    assert "GOOG_TEST" not in [r["symbol"] for r in rows]
+    rows = {r["symbol"]: r for r in client.get("/api/symbols").json()["symbols"]}
+    assert set(rows) == {"GOOG", "NVDA", "CME"}  # GOOG_TEST is not a ticker
+    assert all(r["close"] > 0 and r["last_date"] and r["stale"] for r in rows.values())
 
 
 def test_search_finds_by_symbol_and_by_name(client):
@@ -47,55 +119,182 @@ def test_files_with_a_leftover_header_row_still_load(client):
     assert bars == sorted(bars)
 
 
+def test_files_saved_under_the_wrong_headings_are_read_correctly(client):
+    assert client.get("/api/bars/NVDA").json()["bars"] == client.get("/api/bars/GOOG").json()["bars"]
+
+
 @pytest.mark.parametrize("symbol", ["..", "A/../B", "GOOG_TEST", "%2e%2e%2fmain", "x" * 20])
 def test_bad_symbols_are_refused(client, symbol):
     assert client.get(f"/api/bars/{symbol}").status_code in (400, 404)
 
 
+# ---------- updating ----------
+
+def test_update_reaches_the_latest_close(client, yahoo):
+    yahoo["df"] = prices("2016-01-04", "2026-12-29")
+    row = client.post("/api/download/GOOG", headers=LOCAL).json()
+    assert row["last_date"] == "2026-12-29" and not row["stale"]
+    bars = client.get("/api/bars/GOOG").json()["bars"]
+    assert bars[0][0] < "2017-01-04" and bars[-1][0] == "2026-12-29"
+
+
+def test_unfinished_day_is_left_out(client, yahoo):
+    yahoo["df"] = prices("2017-01-03", "2026-12-30")
+    monday = retrivingStock.download("GOOG", "2017-01-01", "2027-01-01")
+    assert monday["Date"].iloc[-1] == TODAY
+
+
+@pytest.mark.parametrize("now, expected", [
+    ("2026-12-29 12:00", "2026-12-28"),  # Tuesday, market open
+    ("2026-12-29 16:20", "2026-12-29"),  # Tuesday, closed
+    ("2026-12-28 09:00", "2026-12-24"),  # Monday morning looks back past the weekend and Christmas
+    ("2027-01-01 20:00", "2026-12-31"),  # New Year's Day
+    ("2026-07-03 20:00", "2026-07-02"),  # Independence Day falls on a Saturday
+    ("2026-10-12 20:00", "2026-10-12"),  # Columbus Day is a trading day
+])
+def test_latest_session(now, expected):
+    assert retrivingStock.latest_session(pd.Timestamp(now, tz="America/New_York")) == pd.Timestamp(expected)
+
+
+@pytest.mark.parametrize("start, end", [("2023-12-20", "2026-12-29"), ("2017-01-03", "2020-06-30")])
+def test_a_download_that_covers_less_never_replaces_the_saved_file(client, yahoo, start, end):
+    yahoo["df"] = prices(start, end, seed=5)
+    before = Path("Backup/GOOG.csv").read_bytes()
+    assert client.post("/api/download/GOOG", headers=LOCAL).status_code == 200
+    assert Path("Backup/GOOG.csv").read_bytes() == before
+
+
+def test_asking_for_old_prices_does_not_shorten_the_file(client, yahoo):
+    yahoo["df"] = prices("2017-01-03", "2026-12-29")
+    before = Path("Backup/GOOG.csv").read_bytes()
+    df = retrivingStock.retrieveStock("GOOG", end_date="2020-01-01")
+    assert df["Date"].iloc[-1] < pd.Timestamp("2020-01-01")
+    assert Path("Backup/GOOG.csv").read_bytes() == before
+
+
+def test_offline_keeps_the_saved_prices(client):
+    row = client.post("/api/download/GOOG", headers=LOCAL).json()
+    assert row["last_date"] == "2023-12-29" and row["stale"]
+
+
+def test_new_ticker_that_cannot_be_found_explains_itself(client):
+    reply = client.post("/api/download/ZZZZ", headers=LOCAL)
+    assert reply.status_code == 502 and "ZZZZ" in reply.json()["detail"]
+    assert not Path("Backup/ZZZZ.csv").exists()
+
+
+def test_share_classes_use_yahoos_spelling(client, yahoo):
+    yahoo["df"] = prices("2017-01-03", "2026-12-29")
+    assert client.post("/api/download/BRK.B", headers=LOCAL).status_code == 200
+    assert yahoo["asked"] == ["BRK-B"] and Path("Backup/BRK.B.csv").exists()
+
+
+# ---------- model ----------
+
 def test_scores_sit_beside_the_always_up_baseline(client):
     score = client.get("/api/model/GOOG").json()["score"]
     assert score["days"] == 348
     assert score["accuracy"] == pytest.approx(0.5086, abs=1e-4)
-    assert score["f1"] == pytest.approx(0.6369, abs=1e-4)
+    assert score["auc"] == 0.51
     assert score["base_accuracy"] == pytest.approx(0.4971, abs=1e-4)
-    assert score["base_f1"] == pytest.approx(0.6641, abs=1e-4)
 
 
-def test_model_without_saved_evaluation_still_predicts(client):
+def test_call_comes_with_its_date_and_chance(client):
+    model = client.get("/api/model/GOOG").json()
+    call = model["prediction"]
+    assert call["after"] == "2023-12-29" and 0 <= call["chance_up"] <= 1 and call["up"] == (call["chance_up"] > 0.5)
+    assert sum(f["share"] for f in call["importances"]) == pytest.approx(1)
+    assert model["days_since"] == 0
+
+
+def test_unreadable_model_says_so_plainly(client):
+    Path("saved_models/GOOG.pkl").write_bytes(b"not a model")
+    model = client.get("/api/model/GOOG").json()
+    assert model["prediction"] is None and model["error"] == "The saved model could not be opened. Train it again."
+
+
+def test_models_from_the_old_method_make_no_call(client):
     model = client.get("/api/model/NVDA").json()
-    assert model["exists"] and model["score"] is None and model["prediction"]["after"] == "2023-12-29"
-    assert client.get("/api/model/AAPL").json() == {"exists": False}
+    assert model["exists"] and model["outdated"] and "prediction" not in model
+    assert client.get("/api/model/CME").json() == {"exists": False}
 
 
-@pytest.mark.parametrize("path", ["/api/training/GOOG", "/api/training/stop", "/api/download/GOOG"])
-def test_other_websites_cannot_start_work(client, path):
-    assert client.post(path).status_code == 403
+def test_features_ignore_the_price_level():
+    df = prices("2020-01-01", "2021-12-31")
+    dearer = df.copy()
+    dearer[["Open", "High", "Low", "Close"]] *= 40
+    pd.testing.assert_frame_equal(calculate_features(df), calculate_features(dearer))
 
 
-def test_unknown_hosts_are_refused(client):
-    assert client.get("/api/symbols", headers={"Host": "evil.example"}).status_code == 400
+def test_features_never_see_the_future():
+    df = prices("2020-01-01", "2021-12-31")
+    changed = df.copy()
+    changed.loc[300:, ["Open", "High", "Low", "Close", "Volume"]] *= 3
+    pd.testing.assert_frame_equal(calculate_features(df).loc[:299], calculate_features(changed).loc[:299])
 
 
-def test_a_short_download_never_replaces_a_longer_history(client, monkeypatch):
-    import retrivingStock
-
-    def short_download(symbol, end_date=None):
-        df = pd.read_csv(server.BACKUP_DIR / f"{symbol}.csv").tail(5)
-        df.to_csv(server.BACKUP_DIR / f"{symbol}.csv", index=False)
-        return df
-
-    monkeypatch.setattr(retrivingStock, "retrieveStock", short_download)
-    assert client.post("/api/download/GOOG", headers=LOCAL).status_code == 200
-    assert len(client.get("/api/bars/GOOG").json()["bars"]) == 1760
-    assert not list(server.BACKUP_DIR.glob("*.keep"))
+def test_features_cope_without_volume():
+    df = prices("2020-01-01", "2020-12-31")
+    assert len(calculate_features(df.assign(Volume=0.0))) == len(calculate_features(df.drop(columns="Volume"))) > 150
 
 
-def test_failed_download_explains_itself(client, monkeypatch):
-    import retrivingStock
+def quick_search(monkeypatch):
+    import main_training
 
-    monkeypatch.setattr(retrivingStock, "retrieveStock", lambda *a, **k: None)
-    reply = client.post("/api/download/ZZZZ", headers=LOCAL)
-    assert reply.status_code == 502 and "ZZZZ" in reply.json()["detail"]
+    monkeypatch.setattr(main_training, "stopwatch", lambda stop: None)
+    monkeypatch.setattr(main_training, "SAMPLES_PER_ROUND", 1)
+    monkeypatch.setattr(main_training, "SEARCH_SPACE", {"n_estimators": [20], "max_depth": [3], "min_samples_leaf": [20]})
+    return main_training
+
+
+def test_training_finds_a_real_pattern_and_the_page_can_use_it(client, monkeypatch):
+    training = quick_search(monkeypatch)
+    df = prices("2019-01-01", "2023-12-29")
+    # Alternate up and down days: tomorrow is fully predictable from today.
+    df["Close"] = 50 + np.where(np.arange(len(df)) % 2, 1.0, 0.0)
+    df["Open"], df["High"], df["Low"] = df["Close"], df["Close"] * 1.01, df["Close"] * 0.99
+    df.to_csv("Backup/NVDA.csv", index=False)
+    training.train_and_evaluate_model(df, "NVDA", max_iterations=1)
+    model = client.get("/api/model/NVDA").json()
+    assert model["score"]["accuracy"] > 0.95 and model["score"]["auc"] > 0.95
+    assert model["log"][0]["score"] > 0.5
+    assert model["score"]["days"] == len(model["calls"])
+    assert model["prediction"]["up"] == (df["Close"].iloc[-1] == 50)
+
+
+def test_training_finds_nothing_in_noise(client, monkeypatch):
+    training = quick_search(monkeypatch)
+    training.train_and_evaluate_model(prices("2017-01-03", "2023-12-29", seed=11), "GOOG", max_iterations=1)
+    model = client.get("/api/model/GOOG").json()
+    assert 0.4 < model["score"]["auc"] < 0.6 and model["log"][0]["score"] < 0.02
+
+
+def test_test_days_are_predicted_only_from_earlier_days():
+    import main_training
+
+    class Spy:
+        """Records the last day it learned from and the days it was asked about."""
+        seen = []
+
+        def get_params(self, deep=True):
+            return {}
+
+        def fit(self, X, y):
+            self.last = X.index[-1]
+            return self
+
+        def predict_proba(self, X):
+            Spy.seen.append((self.last, X.index[0], len(X)))
+            return np.full((len(X), 2), 0.5)
+
+    X = pd.DataFrame({"a": range(300)})
+    assert len(main_training.walk_forward(Spy(), X, X["a"] % 2, 100)) == 200
+    assert all(first == last + 1 for last, first, _ in Spy.seen) and sum(n for *_, n in Spy.seen) == 200
+
+
+def test_too_little_history_is_refused(client):
+    reply = client.post("/api/training/CME", headers=LOCAL)
+    assert reply.status_code == 400 and "too little" in reply.json()["detail"]
 
 
 def test_training_runs_once_stops_and_reports(client, monkeypatch):
@@ -106,15 +305,232 @@ def test_training_runs_once_stops_and_reports(client, monkeypatch):
         return None, object(), []
 
     monkeypatch.setattr(main_training, "train_and_evaluate_model", fake)
-    assert client.post("/api/training/A?rounds=0", headers=LOCAL).json()["status"] == "running"
-    # A's old-format log must not break the progress report.
+    assert client.post("/api/training/NVDA?rounds=0", headers=LOCAL).json()["status"] == "running"
+    # An old-format log must not break the progress report.
     assert client.get("/api/training").json()["log"] == []
-    assert client.post("/api/training/BABA", headers=LOCAL).status_code == 409
+    assert client.post("/api/training/GOOG", headers=LOCAL).status_code == 409
     assert client.post("/api/training/stop", headers=LOCAL).json()["status"] in ("stopping", "done")
     deadline = time.time() + 5
     while client.get("/api/training").json()["status"] != "done" and time.time() < deadline:
         time.sleep(0.05)
     assert client.get("/api/training").json()["status"] == "done"
+
+
+# ---------- expected range ----------
+
+def spells(calm=0.005, wild=0.03, days=2400, seed=3):
+    """Prices that alternate between calm and stormy spells of 60 days."""
+    rng = np.random.default_rng(seed)
+    size = np.where(np.arange(days) // 60 % 2, wild, calm)
+    close = 50 * np.exp(np.cumsum(rng.normal(0, 1, days) * size))
+    open_ = np.r_[50, close[:-1]]
+    return pd.DataFrame({
+        "Date": pd.bdate_range("2017-01-03", periods=days), "Open": open_, "Close": close,
+        "High": np.maximum(open_, close) * (1 + size / 3), "Low": np.minimum(open_, close) * (1 - size / 3)})
+
+
+def test_range_holds_as_often_as_it_says():
+    result = expected_range(spells())
+    assert 0.74 < result["test"]["inside"] < 0.86
+    assert result["low"] < spells()["Close"].iloc[-1] < result["high"]
+
+
+def test_range_widens_in_stormy_spells():
+    df = spells()  # days 2280-2339 are calm, 2340-2399 stormy
+    assert expected_range(df)["move"] > 2.5 * expected_range(df.head(2335))["move"]
+
+
+def test_past_ranges_were_made_without_the_day_they_describe():
+    df = spells()
+    cut = 2300
+    changed = df.copy()
+    changed.loc[cut:, ["Open", "High", "Low", "Close"]] *= 2
+    day = f"{df['Date'][cut]:%Y-%m-%d}"
+    pick = lambda d: next(row for row in expected_range(d)["history"] if row[0] == day)
+    assert pick(df) == pick(changed)
+
+
+def test_range_is_served_without_training(client):
+    reply = client.get("/api/range/GOOG").json()
+    assert reply["exists"] and reply["after"] == "2023-12-29" and len(reply["history"]) == reply["test"]["days"]
+    assert client.get("/api/range/CME").json() == {"exists": False}  # one year of prices is too little
+    assert client.get("/api/range/ZZZZ").status_code == 404
+
+
+# ---------- earnings ----------
+
+def quarterly(df, every=63, hour=16):
+    """A report on every 63rd day, and prices that jump at the next close."""
+    df, rows = df.copy(), np.arange(100, len(df) - 1, every)
+    scale = np.ones(len(df))
+    scale[rows + 1] = 1.12
+    for column in ("Open", "High", "Low", "Close"):
+        df[column] *= np.cumprod(scale)
+    return df, pd.DatetimeIndex(df["Date"][rows]) + pd.Timedelta(hours=hour), rows
+
+
+def test_reports_are_matched_to_the_close_that_reacts():
+    sessions = pd.DatetimeIndex(["2026-02-02", "2026-02-03", "2026-02-04", "2026-02-06", "2026-02-09"])
+    reports = pd.DatetimeIndex([
+        "2026-02-03 16:00",  # after the close: next session
+        "2026-02-03 07:00",  # before the open: same session
+        "2026-02-07 08:00",  # Saturday: Monday
+        "2026-02-09 16:05",  # after the last session known
+    ])
+    assert list(reaction_days(reports, sessions)) == [2, 1, 4, 5]
+
+
+def test_range_widens_only_when_a_report_is_due():
+    df, reports, rows = quarterly(prices("2017-01-02", "2025-12-31"))
+    eve = df.head(rows[-1] + 1)  # the evening of a report
+    due, unaware = expected_range(eve, reports), expected_range(eve)
+    assert due["earnings"]["used"] and due["earnings"]["due"] and due["move"] > 3 * unaware["move"]
+    quiet = expected_range(df.head(rows[-1] - 5), reports)
+    assert not quiet["earnings"]["due"] and quiet["move"] < 1.5 * unaware["move"]
+    assert quiet["earnings"]["next"] == f"{reports[-1]:%Y-%m-%d}" and quiet["earnings"]["when"] == "after the close"
+
+
+def test_knowing_a_future_report_does_not_change_past_ranges():
+    df, reports, rows = quarterly(prices("2017-01-02", "2025-12-31"))
+    cut = rows[-1] - 5
+    full = {d: (low, high) for d, low, high in expected_range(df, reports)["history"]}
+    early = expected_range(df.head(cut + 1), reports[:-1])
+    day = f"{df['Date'][cut + 1]:%Y-%m-%d}"
+    # Same prices up to the cut, same known reports: within one refit block the forecast must agree.
+    assert early["low"] == pytest.approx(full[day][0], rel=0.02) and early["high"] == pytest.approx(full[day][1], rel=0.02)
+
+
+def test_too_few_reports_are_not_learned_from():
+    df, reports, _ = quarterly(prices("2017-01-02", "2025-12-31"))
+    result = expected_range(df, reports[-3:])
+    assert not result["earnings"]["used"] and result["move"] == expected_range(df)["move"]
+
+
+def widths(*rows):
+    return pd.DataFrame([(pd.Timestamp(d), w) for d, w in rows], columns=["Date", "Width"])
+
+
+def test_shared_width_changes_report_days_only():
+    df, reports, rows = quarterly(prices("2017-01-02", "2025-12-31"))
+    eve, quiet = df.head(rows[-1] + 1), df.head(rows[-1] - 5)
+    narrow, wide = widths(("2019-01-01", 1.0)), widths(("2019-01-01", 1.5))
+    assert expected_range(eve, reports, wide)["move"] == pytest.approx(1.5 * expected_range(eve, reports, narrow)["move"])
+    assert expected_range(quiet, reports, wide)["move"] == expected_range(quiet, reports, narrow)["move"]
+    # Without known reports there is no report day to widen.
+    assert expected_range(eve, None, wide)["move"] == expected_range(eve)["move"]
+
+
+def test_shared_width_is_the_one_known_at_the_time():
+    df, reports, rows = quarterly(prices("2017-01-02", "2025-12-31"))
+    eve = df.head(rows[-1] + 1)
+    later = widths(("2019-01-01", 1.0), ("2030-01-01", 9.0))
+    assert expected_range(eve, reports, later) == expected_range(eve, reports, widths(("2019-01-01", 1.0)))
+    assert expected_range(eve, reports, widths(("2030-01-01", 9.0))) == expected_range(eve, reports)
+
+
+def test_stored_widths_do_not_depend_on_later_prices():
+    from build_report_widths import widths as build
+
+    df, reports, _ = quarterly(prices("2017-01-02", "2025-12-31"))
+    changed = df.copy()
+    changed.loc[changed["Date"] > "2022-01-01", ["Open", "High", "Low", "Close"]] *= 5
+    early = lambda d: build([(d, reports)], pd.Timestamp("2025-12-31")).query("Date <= '2022-01-01'")
+    pd.testing.assert_frame_equal(early(df), early(changed))
+
+
+def test_the_saved_widths_are_sensible():
+    table = shared_widths()
+    assert table["Date"].is_monotonic_increasing and table["Width"].between(0.8, 2).all() and table["Reports"].iloc[-1] > 1000
+
+
+def test_a_short_history_gives_no_report_multiples():
+    assert len(report_multiples(prices("2025-01-01", "2025-12-31"), pd.DatetimeIndex(["2025-06-02 16:00"]))) == 0
+
+
+def test_earnings_dates_are_saved_and_follow_yahoo(client, yahoo):
+    yahoo["df"] = prices("2017-01-03", "2026-12-29")
+    yahoo["reports"] = ["2026-07-22 16:00", "2026-10-28 16:00", "2027-02-03 16:00"]
+    assert client.get("/api/symbols").json()["symbols"][0]["needs_earnings"]
+    client.post("/api/download/GOOG", headers=LOCAL)
+    assert client.get("/api/range/GOOG").json()["earnings"]["next"] == "2027-02-03"
+    # The date moves, and Yahoo stops listing the oldest one.
+    yahoo["reports"] = ["2026-10-28 16:00", "2027-02-04 16:00"]
+    earnings.refresh_reports("GOOG")
+    assert [f"{d:%Y-%m-%d}" for d in earnings.read_reports("Earnings/GOOG.csv")] == ["2026-07-22", "2026-10-28", "2027-02-04"]
+
+
+@pytest.mark.parametrize("reply", [None, ConnectionError("offline")])
+def test_missing_earnings_never_lose_saved_dates_or_block_prices(client, yahoo, reply):
+    yahoo["df"], yahoo["reports"] = prices("2017-01-03", "2026-12-29"), reply
+    pd.DataFrame({"Report": ["2026-10-28 16:00"]}).to_csv("Earnings/GOOG.csv", index=False)
+    assert client.post("/api/download/GOOG", headers=LOCAL).json()["last_date"] == "2026-12-29"
+    earnings.refresh_reports("GOOG")
+    assert len(earnings.read_reports("Earnings/GOOG.csv")) == 1
+    assert client.get("/api/range/GOOG").json()["exists"]
+
+
+# ---------- market alarm ----------
+
+def shaken(df, days):
+    """The same prices with violent swings on the last days."""
+    df = df.copy()
+    jump = np.ones(len(df))
+    jump[-days:] = np.where(np.arange(days) % 2, 1.25, 0.8)
+    for column in ("Open", "High", "Low", "Close"):
+        df[column] *= np.cumprod(jump)
+    return df
+
+
+def crowd(shaken_companies):
+    calm = {c: prices("2020-01-01", "2026-12-29", seed=i) for i, c in enumerate(market.COMPANIES)}
+    return {c: shaken(df, 3) if i < shaken_companies else df for i, (c, df) in enumerate(calm.items())}
+
+
+def test_alarm_needs_many_stocks_not_one():
+    assert not market.measure(crowd(0), TODAY)["alarm"]
+    assert not market.measure(crowd(3), TODAY)["alarm"]
+    reading = market.measure(crowd(27), TODAY)
+    assert reading["alarm"] and reading["share"] >= 0.4 and reading["companies"] == 30
+
+
+def test_misses_are_judged_against_ranges_made_beforehand():
+    df = prices("2020-01-01", "2026-12-29")
+    assert list(outside_range(shaken(df, 1), 5)[:4]) == list(outside_range(df, 5)[:4])
+    assert outside_range(shaken(df, 1), 5)[-1]
+    assert outside_range(df.tail(200), 5) is None
+
+
+def test_too_few_or_old_companies_give_no_reading():
+    few = dict(list(crowd(0).items())[:market.ENOUGH - 1])
+    assert market.measure(few, TODAY) is None
+    assert market.measure(crowd(0), TODAY + pd.Timedelta(days=1)) is None
+
+
+def test_market_check_runs_once_a_day_and_retries_after_a_failure(client, monkeypatch):
+    calls = []
+
+    def fake(session):
+        calls.append(session)
+        if len(calls) == 1:
+            raise ConnectionError("offline")
+        return crowd(27)
+
+    monkeypatch.setattr(market, "download", fake)
+    monkeypatch.setattr(market, "_latest", {})
+    assert client.get("/api/market").json() == {"date": None}
+    assert client.get("/api/market").json()["alarm"]
+    assert client.get("/api/market").json()["date"] == "2026-12-29" and len(calls) == 2
+
+
+# ---------- safety ----------
+
+@pytest.mark.parametrize("path", ["/api/training/GOOG", "/api/training/stop", "/api/download/GOOG"])
+def test_other_websites_cannot_start_work(client, path):
+    assert client.post(path).status_code == 403
+
+
+def test_unknown_hosts_are_refused(client):
+    assert client.get("/api/symbols", headers={"Host": "evil.example"}).status_code == 400
 
 
 def test_scripts_are_served_as_javascript(client):

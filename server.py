@@ -9,7 +9,6 @@ import csv
 import mimetypes
 import os
 import re
-import shutil
 import threading
 import time
 from functools import lru_cache
@@ -24,22 +23,25 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)  # the existing modules use paths relative to the project
 
+import earnings  # noqa: E402
+import market  # noqa: E402
+import retrivingStock  # noqa: E402
+from move_size import expected_range, shared_widths  # noqa: E402
 from model_utils import (  # noqa: E402
+    MIN_ROWS,
+    MODEL_VERSION,
     build_latest_feature_row,
     build_supervised_dataset,
-    get_feature_columns,
     load_training_metadata,
 )
 
-# The project's data window. Everything the page shows follows from this one date.
-DATA_END = "2024-01-01"
 BACKUP_DIR = ROOT / "Backup"
 MODEL_DIR = ROOT / "saved_models"
 RESULTS_DIR = ROOT / "ResultsCSV"
+EARNINGS_DIR = ROOT / "Earnings"
 SYMBOL_LIST = ROOT / "DATA" / "12data_stocks.csv"
 US_EXCHANGES = {"NASDAQ": 0, "NYSE": 0, "CBOE": 1, "OTC": 2}
 SYMBOL_RE = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,11}$")
-PRICE_COLUMNS = ["Open", "High", "Low", "Close"]
 
 # Windows can have .js registered as plain text, which browsers refuse to run.
 mimetypes.add_type("text/javascript", ".js")
@@ -64,17 +66,7 @@ def require_local_page(x_stockmodel: str | None) -> None:
 
 
 def read_backup(symbol: str) -> pd.DataFrame | None:
-    path = BACKUP_DIR / f"{symbol}.csv"
-    if not path.exists():
-        return None
-    df = pd.read_csv(path)
-    # Some files carry a leftover ticker row under the header.
-    df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-    for column in [*PRICE_COLUMNS, "Volume"]:
-        if column in df:
-            df[column] = pd.to_numeric(df[column], errors="coerce")
-    df = df.dropna(subset=["Date", *PRICE_COLUMNS]).sort_values("Date").reset_index(drop=True)
-    return None if df.empty else df
+    return retrivingStock.read_backup(BACKUP_DIR / f"{symbol}.csv")
 
 
 @lru_cache(maxsize=1)
@@ -102,6 +94,15 @@ def local_symbols() -> list[str]:
     return sorted(p.stem for p in BACKUP_DIR.glob("*.csv") if SYMBOL_RE.match(p.stem))
 
 
+def needs_earnings(symbol: str) -> bool:
+    """True when the earnings dates have not been checked since the latest close."""
+    path = EARNINGS_DIR / f"{symbol}.csv"
+    if not path.exists():
+        return True
+    checked = pd.Timestamp(path.stat().st_mtime, unit="s", tz="UTC").tz_convert("America/New_York").tz_localize(None)
+    return checked < retrivingStock.latest_session() + pd.Timedelta(hours=16, minutes=15)
+
+
 def summarize(symbol: str, df: pd.DataFrame) -> dict:
     close = df["Close"]
     change = (close.iloc[-1] / close.iloc[-2] - 1) * 100 if len(close) > 1 else 0.0
@@ -111,6 +112,8 @@ def summarize(symbol: str, df: pd.DataFrame) -> dict:
         "close": round(float(close.iloc[-1]), 4),
         "change": round(float(change), 4),
         "last_date": df["Date"].iloc[-1].strftime("%Y-%m-%d"),
+        "stale": bool(df["Date"].iloc[-1] < retrivingStock.latest_session()),
+        "needs_earnings": needs_earnings(symbol),
         "has_model": (MODEL_DIR / f"{symbol}.pkl").exists(),
     }
 
@@ -175,37 +178,20 @@ download_lock = threading.Lock()
 
 @app.post("/api/download/{symbol}")
 def download(symbol: str, x_stockmodel: str | None = Header(default=None)):
-    """Fetch a ticker through the project's own downloader, which saves it in Backup/."""
+    """Bring one ticker's prices and earnings dates up to date, saved in Backup/ and Earnings/."""
     require_local_page(x_stockmodel)
     symbol = clean_symbol(symbol)
-    path = BACKUP_DIR / f"{symbol}.csv"
-    keep = path.with_suffix(".csv.keep")
     with download_lock:
-        from retrivingStock import retrieveStock
-
-        before = read_backup(symbol)
-        if before is not None:
-            shutil.copy2(path, keep)
-        try:
-            # Yahoo writes share classes with a dash (BRK-B); the list uses a dot.
-            df = retrieveStock(symbol.replace(".", "-"), end_date=DATA_END)
-            if symbol != symbol.replace(".", "-"):
-                dashed = BACKUP_DIR / f"{symbol.replace('.', '-')}.csv"
-                if dashed.exists():
-                    os.replace(dashed, path)
-            # Never let a short download replace a longer history.
-            if before is not None and (df is None or len(df) < len(before)):
-                os.replace(keep, path)
-        finally:
-            keep.unlink(missing_ok=True)
-    after = read_backup(symbol)
-    if after is None:
+        known = read_backup(symbol)
+        if known is None or known["Date"].iloc[-1] < retrivingStock.latest_session():
+            retrivingStock.retrieveStock(symbol)
+        if needs_earnings(symbol) and read_backup(symbol) is not None:
+            earnings.refresh_reports(symbol)  # the range still works without them
+    df = read_backup(symbol)
+    if df is None:
         raise HTTPException(
-            502,
-            f"No daily prices found for {symbol} before {pd.Timestamp(DATA_END):%d %b %Y}. "
-            "Check your connection, or try another ticker.",
-        )
-    return summarize(symbol, after)
+            502, f"No daily prices found for {symbol}. Check your connection, or try another ticker.")
+    return summarize(symbol, df)
 
 
 @lru_cache(maxsize=256)
@@ -259,37 +245,47 @@ def score_against_baseline(matrix: list[list[int]]) -> dict:
     (down_down, down_up), (up_down, up_up) = matrix
     total = down_down + down_up + up_down + up_up
     ups = up_down + up_up
-    f1 = 2 * up_up / (2 * up_up + down_up + up_down) if up_up else 0.0
-    share = ups / total
     return {
         "days": total,
         "matrix": matrix,
         "accuracy": (down_down + up_up) / total,
-        "f1": f1,
-        "base_accuracy": share,
-        "base_f1": 2 * share / (1 + share),
+        "base_accuracy": ups / total,
         "called_up": (down_up + up_up) / total,
     }
 
 
-def predict_latest(symbol: str, metadata: dict | None) -> dict:
+@app.get("/api/range/{symbol}")
+def price_range(symbol: str):
+    """Needs no training: it is fitted on the saved prices each time."""
+    symbol = clean_symbol(symbol)
+    df = read_backup(symbol)
+    if df is None:
+        raise HTTPException(404, f"{symbol} has not been downloaded yet.")
+    try:
+        return {"exists": True, **expected_range(df, earnings.read_reports(EARNINGS_DIR / f"{symbol}.csv"), shared_widths())}
+    except ValueError:
+        return {"exists": False}
+
+
+@app.get("/api/market")
+def market_state():
+    """Whether so many stocks are breaking their ranges that no range should be relied on."""
+    return market.state() or {"date": None}
+
+
+def predict_latest(symbol: str, df: pd.DataFrame, columns: list[str]) -> dict:
     import joblib
 
     # Pickles can run code when loaded: only this project's own model files are opened.
     model = joblib.load(MODEL_DIR / f"{symbol}.pkl")
-    row = build_latest_feature_row(read_backup(symbol))
-    columns = (metadata or {}).get("feature_columns") or get_feature_columns(row)
-    missing = [c for c in columns if c not in row.columns]
-    if missing:
-        raise ValueError(f"The saved model needs features that no longer exist: {', '.join(missing)}. Train it again.")
-    importances = getattr(model, "feature_importances_", None)
+    row = build_latest_feature_row(df)
+    chance = float(model.predict_proba(row[columns])[0, list(model.classes_).index(1)])
     return {
         "after": row["Date"].iloc[0].strftime("%Y-%m-%d"),
-        "up": bool(model.predict(row[columns])[0] == 1),
-        "importances": []
-        if importances is None
-        else sorted(
-            ({"feature": c, "share": float(v)} for c, v in zip(columns, importances)),
+        "up": chance > 0.5,
+        "chance_up": round(chance, 4),
+        "importances": sorted(
+            ({"feature": c, "share": float(v)} for c, v in zip(columns, model.feature_importances_)),
             key=lambda item: -item["share"],
         ),
     }
@@ -298,24 +294,34 @@ def predict_latest(symbol: str, metadata: dict | None) -> dict:
 @app.get("/api/model/{symbol}")
 def model(symbol: str):
     symbol = clean_symbol(symbol)
-    if not (MODEL_DIR / f"{symbol}.pkl").exists() or read_backup(symbol) is None:
+    df = read_backup(symbol)
+    if not (MODEL_DIR / f"{symbol}.pkl").exists() or df is None:
         return {"exists": False}
     metadata = load_training_metadata(symbol)
-    result = {"exists": True, "error": None, "prediction": None, "score": None, "calls": [], "log": []}
-    try:
-        result["prediction"] = predict_latest(symbol, metadata)
-    except Exception as exc:
-        result["error"] = f"The saved model could not be used. {exc}"
-    if metadata:
-        result["score"] = {
+    if not metadata or metadata.get("model_version") != MODEL_VERSION:
+        return {"exists": True, "outdated": True, "calls": [], "log": []}
+    trained_to = metadata["holdout_end_prediction_date"]
+    result = {
+        "exists": True,
+        "outdated": False,
+        "error": None,
+        "prediction": None,
+        "trained_to": trained_to,
+        "days_since": int((df["Date"] > pd.Timestamp(trained_to)).sum()),
+        "score": {
             **score_against_baseline(metadata["confusion_matrix"]),
+            "auc": metadata["holdout_auc"],
             "from": metadata["holdout_start_prediction_date"],
-            "to": metadata["holdout_end_prediction_date"],
-            "cv_f1": metadata["best_cv_score"],
-            "trained_at": metadata.get("trained_at"),
-        }
-        result["calls"] = read_calls(symbol)
-        result["log"] = read_search_log(symbol)
+            "to": trained_to,
+        },
+        "calls": read_calls(symbol),
+        "log": read_search_log(symbol),
+    }
+    try:
+        result["prediction"] = predict_latest(symbol, df, metadata["feature_columns"])
+    except Exception as exc:
+        print(f"{symbol}: the saved model could not be used: {exc}")
+        result["error"] = "The saved model could not be opened. Train it again."
     return result
 
 
@@ -390,8 +396,8 @@ def training_start(symbol: str, rounds: int = 10, x_stockmodel: str | None = Hea
     df = read_backup(symbol)
     if df is None:
         raise HTTPException(404, f"{symbol} has not been downloaded yet.")
-    if len(build_supervised_dataset(df)) < 100:
-        raise HTTPException(400, f"{symbol} has too little price history to train on.")
+    if len(build_supervised_dataset(df)) < MIN_ROWS:
+        raise HTTPException(400, f"{symbol} has too little price history to train on. It needs about two years.")
     training.start(symbol, df, rounds or None)
     return training.report()
 

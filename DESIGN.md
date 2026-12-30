@@ -26,6 +26,7 @@ Libre Franklin, served from `web/fonts`. Body 14px, headings 19px bold, price 44
 
 - Every price and prediction shows its date. The dates in view are named above the chart.
 - Every model score sits beside "Always up", with one plain sentence on whether there is an edge.
+- The expected range is translucent navy, never blue or orange: it says how far, not which way.
 - Compare stocks on one percent scale from the left edge of the view. Never use two price axes.
 - Lower panes share at most 55% of the chart height.
 - One filled navy item per control group: the current choice. One main button per screen: Train.

@@ -169,7 +169,7 @@ def plot_training_scores(results_df: pd.DataFrame):
     fig.update_layout(
         title="Training Search Progress",
         xaxis_title="Iteration",
-        yaxis_title="Cross-Validation F1",
+        yaxis_title="Search score",
         hovermode="x unified",
         height=360,
     )

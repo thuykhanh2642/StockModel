@@ -58,8 +58,11 @@ let tickers = [];
 let current = null; // { symbol, name, close, change, last_date, bars }
 let bars = [];
 let model = null;
+let range = null; // where the next close should land
+let market = null; // whether ranges can be trusted at all today
 let compared = []; // [{ symbol, rows }]
 let loadId = 0;
+let wanted = null; // the stock last asked for, which may still be loading
 
 const chart = createChart($('chart'));
 let fitted = null; // the range button in force, until the reader zooms or pans
@@ -88,6 +91,7 @@ function showState(...content) {
 
 async function open(symbol) {
   const id = ++loadId;
+  wanted = symbol;
   finishTool();
   closeResults();
   history.replaceState(null, '', `?s=${encodeURIComponent(symbol)}`);
@@ -102,14 +106,19 @@ async function open(symbol) {
     if (id !== loadId) return;
     current = data;
     model = null;
+    range = null;
     compared = compared.filter((c) => c.symbol !== symbol);
     document.title = `${symbol} ${data.close.toFixed(2)} | StockModel`;
     renderTickers();
     renderQuote();
     renderCompare();
     showState();
+    const tool = pending?.tool; // picked while this stock was loading
+    finishTool();
     showBars();
-    renderModel($('panel'), current, null, modelActions);
+    if (tool) startTool(tool);
+    renderModel($('panel'), current, null, modelActions, range, market);
+    loadRange(id);
   } catch (error) {
     if (id !== loadId) return;
     showState(el('p', {}, error.message), el('button', { class: 'primary', onclick: () => open(symbol) }, 'Try again'),
@@ -119,13 +128,25 @@ async function open(symbol) {
   await loadModel(id);
 }
 
+async function loadMarket() {
+  try { market = await api('market'); } catch { market = { date: null }; }
+  if (current) renderModel($('panel'), current, model, modelActions, range, market);
+}
+async function loadRange(id) {
+  let result;
+  try { result = await api(`range/${current.symbol}`); } catch { result = { exists: false }; }
+  if (id !== loadId) return;
+  range = result;
+  renderModel($('panel'), current, model, modelActions, range, market);
+  applyRange();
+}
 async function loadModel(id = loadId) {
   const { symbol } = current;
   let result;
   try { result = await api(`model/${symbol}`); } catch (error) { result = { exists: true, error: error.message, calls: [], log: [] }; }
   if (id !== loadId) return;
   model = result;
-  renderModel($('panel'), current, model, modelActions);
+  renderModel($('panel'), current, model, modelActions, range, market);
   applyCalls();
 }
 const modelActions = {
@@ -142,8 +163,9 @@ function renderQuote() {
   $('change').className = tone(change);
   const last = Date.parse(last_date);
   $('asof').textContent = `on ${longDate(last)}, the last close on file`;
-  const newest = Math.max(...tickers.map((t) => Date.parse(t.last_date)));
-  $('update').hidden = newest - last < 14 * DAY;
+  const { stale } = tickers.find((t) => t.symbol === symbol) ?? current;
+  $('update').hidden = !stale || refreshing === symbol;
+  if (refreshing === symbol) $('asof').textContent += '. Updating now';
 
   const since = (days) => {
     const row = rows.findLast((r) => Date.parse(r[0]) <= last - days * DAY);
@@ -159,14 +181,55 @@ function renderQuote() {
   ];
   $('stats').replaceChildren(...items.map(([label, value]) => el('div', {}, el('dt', {}, label), el('dd', {}, value))));
 }
-$('update').onclick = async () => {
-  const { symbol } = current;
-  $('update').disabled = true;
-  $('update').textContent = 'Updating';
-  try { await api(`download/${symbol}`, 'POST'); await loadTickers(); if (current.symbol === symbol) await open(symbol); } catch (error) { flash(error.message); }
-  $('update').disabled = false;
-  $('update').textContent = 'Update prices';
-};
+/* ---------- keeping prices current ---------- */
+
+let refreshing = null, checkedAt = 0;
+const tried = new Set(); // updated to the newest Yahoo has, even if that is old
+
+async function refreshPrices(only) {
+  if (refreshing) return;
+  checkedAt = Date.now();
+  const queue = only ? [only] : tickers.filter((t) => (t.stale || t.needs_earnings) && !tried.has(t.symbol)).map((t) => t.symbol);
+  const failed = [], unchanged = [];
+  // The stock on screen goes first, even if it changes while others are updating.
+  for (let n = 1, total = queue.length; queue.length; n++) {
+    const next = queue.splice(Math.max(0, queue.indexOf(wanted)), 1)[0];
+    refreshing = next;
+    $('fresh').textContent = total > 1 ? `Updating prices, ${n} of ${total}` : `Updating ${next}`;
+    if (next === current?.symbol) renderQuote();
+    try {
+      const before = tickers.find((t) => t.symbol === next)?.last_date;
+      const row = await api(`download/${next}`, 'POST');
+      tried.add(next);
+      tickers = tickers.map((t) => (t.symbol === next ? row : t));
+      renderTickers();
+      if (row.last_date === before) unchanged.push(next);
+      // Loading new bars would wipe a drawing or note in progress.
+      while (next === wanted && (pending || noteId)) await new Promise((r) => setTimeout(r, 400));
+      if (next === wanted) await open(next);
+    } catch { failed.push(next); }
+  }
+  refreshing = null;
+  if (current) renderQuote();
+  renderFresh(failed, unchanged);
+}
+function renderFresh(failed = [], unchanged = []) {
+  const newest = tickers.reduce((d, t) => (t.last_date > d ? t.last_date : d), '');
+  const old = unchanged.filter((s) => tickers.find((t) => t.symbol === s)?.last_date < newest);
+  $('fresh').replaceChildren(
+    newest ? `Closing prices to ${longDate(Date.parse(newest))}.` : '',
+    ...(old.length ? [el('br'), `Yahoo has nothing newer for ${old.join(', ')}.`] : []),
+    ...(failed.length ? [el('br'), `Could not update ${failed.join(', ')}. `, el('button', { class: 'link', onclick: () => refreshPrices() }, 'Try again')] : []),
+  );
+}
+$('update').onclick = () => refreshPrices(current.symbol);
+// A page left open overnight catches up when it is next looked at.
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || refreshing || Date.now() - checkedAt < 36e5) return;
+  tried.clear();
+  loadMarket();
+  try { await loadTickers(); await refreshPrices(); } catch { /* the server is off; the next action says so */ }
+});
 
 /* ---------- search ---------- */
 
@@ -239,6 +302,7 @@ function showBars() {
   chart.resetData();
   restoring = false;
   applyIndicators();
+  applyRange();
   applyCompare();
   applyCalls();
   setRange(view.range);
@@ -249,13 +313,13 @@ function showBars() {
 const plotWidth = () => chart.getSize(MAIN, 'main')?.width ?? 600;
 let fitting = false;
 function showSpan(fromIndex, toIndex) {
-  // Two spare bars keep the first and last candles whole.
-  const count = Math.max(5, toIndex - fromIndex + 1) + 2, width = plotWidth();
-  const space = Math.min(80, Math.max(0.4, width / count));
+  // Spare bars keep the first candle whole and leave room for the next day's range.
+  const count = Math.max(5, toIndex - fromIndex + 1) + 3, width = plotWidth();
+  const space = Math.min(80, Math.max(0.1, width / count));
   fitting = true; // so the scroll below is not taken for the reader's own
   chart.setBarSpace(space);
   if (toIndex >= bars.length - 1) {
-    chart.setOffsetRightDistance(space);
+    chart.setOffsetRightDistance(space * 2);
     chart.scrollToRealTime();
   } else chart.scrollToDataIndex(toIndex);
   fitting = false;
@@ -333,6 +397,13 @@ function sizePanes() {
   });
   refit();
 }
+function applyRange() {
+  chart.removeIndicator({ name: 'RANGE' });
+  if (!range?.exists || view.interval !== 'day' || view.on.includes('-RANGE')) return;
+  const past = new Map(range.history.map(([d, low, high]) => [Date.parse(`${d}T00:00:00Z`), [low, high]]));
+  const extendData = { low: range.low, high: range.high, past: view.on.includes('RANGE_PAST') ? (t) => past.get(t) : undefined };
+  chart.createIndicator({ name: 'RANGE', paneId: MAIN, extendData }, true);
+}
 function applyCalls() {
   chart.removeIndicator({ name: 'CALLS' });
   if (!model?.calls?.length || view.interval !== 'day' || view.on.includes('-CALLS')) return sizePanes();
@@ -347,6 +418,7 @@ function toggleIndicator(id, on) {
   view.on = on ? [...view.on, id] : view.on.filter((x) => x !== id);
   saveView();
   applyIndicators();
+  applyRange();
   applyCalls();
 }
 function renderIndicators() {
@@ -366,12 +438,15 @@ function renderIndicators() {
         applyCalls();
       },
     }) : '');
+  const plain = (label, checked, change) => el('div', { class: 'check wide' }, el('label', {}, el('input', {
+    type: 'checkbox', checked, onchange: (e) => change(e.target.checked),
+  }), label));
   $('indicators').replaceChildren(
     el('h3', {}, 'On the price'), ...INDICATORS.filter((i) => i.main).map(row),
+    plain('Expected range, next day', !view.on.includes('-RANGE'), (on) => toggleIndicator('-RANGE', !on)),
+    plain('Expected range, past days', view.on.includes('RANGE_PAST'), (on) => { if (on) view.on = view.on.filter((x) => x !== '-RANGE'); toggleIndicator('RANGE_PAST', on); renderIndicators(); }),
     el('h3', {}, 'Below the price'), ...INDICATORS.filter((i) => !i.main).map(row),
-    el('div', { class: 'check wide' }, el('label', {}, el('input', {
-      type: 'checkbox', checked: !view.on.includes('-CALLS'), onchange: (e) => toggleIndicator('-CALLS', !e.target.checked),
-    }), 'Model calls, hit or miss')),
+    plain('Model calls, hit or miss', !view.on.includes('-CALLS'), (on) => toggleIndicator('-CALLS', !on)),
   );
 }
 
@@ -497,7 +572,7 @@ function startTool(tool) {
       });
     },
   };
-  pending = { id: add(drawing) };
+  pending = { id: add(drawing), tool };
   renderTool(tool.id);
   $('hint').textContent = `${tool.hint}. Esc cancels.`;
 }
@@ -665,7 +740,7 @@ const KEYS = [
   ...TOOLS.filter((t) => t?.key && t.id !== 'cursor').map((t) => [t.key.toLowerCase(), t.label, () => startTool(t), t.key]),
   ['Delete', 'Delete the selected drawing', removeSelected, 'Del'],
   ['f', 'Full screen', toggleFull, 'F'],
-  ['m', 'Model panel', () => $('panel-btn').click(), 'M'],
+  ['m', 'Forecast panel', () => $('panel-btn').click(), 'M'],
   ['?', 'This list', () => $('help').togglePopover()],
 ];
 $('keys').append(...KEYS.flatMap(([key, label, , face]) => [el('dt', {}, el('kbd', {}, face ?? key)), el('dd', {}, label)]),
@@ -701,6 +776,8 @@ try {
   if (first && tickers.some((t) => t.symbol === first)) await open(first);
   else if (tickers.length) await open(tickers[0].symbol);
   else showState(el('p', {}, 'No stocks saved yet. Search for one to download its prices.'));
+  loadMarket();
+  refreshPrices();
 } catch (error) {
   showState(el('p', {}, error.message), el('button', { class: 'primary', onclick: () => location.reload() }, 'Try again'));
 }

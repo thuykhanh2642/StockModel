@@ -37,7 +37,8 @@ def print_holdout_summary(metadata):
         f"Holdout window: {metadata['holdout_start_prediction_date']} "
         f"to {metadata['holdout_end_prediction_date']}"
     )
-    print(f"Best cross-validation f1: {metadata['best_cv_score']:.4f}")
+    if "score_definition" in metadata:
+        print(f"Search score against a constant guess: {metadata['best_cv_score']:+.2%}")
 
     report = metadata.get("classification_report", {})
     accuracy = report.get("accuracy")
@@ -68,7 +69,7 @@ def main():
         return
 
     try:
-        df = retrieveStock(name, end_date="2024-01-01")
+        df = retrieveStock(name)
         if df is None or df.empty:
             print(f"Error: No data available for {name}.")
             return

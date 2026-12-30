@@ -1,92 +1,152 @@
-import yfinance as yf
-from datetime import datetime,timedelta
-import time
-import pandas as pd
+"""Daily prices: Yahoo first, the saved file in Backup/ if that fails."""
+
 import os
-from data_cleaning import clean_data
-import numpy as np
+import threading
+import time
 
-"""it will now try the API first, if fail then check for backup file """
+import pandas as pd
+import yfinance as yf
+from pandas.tseries.holiday import (
+    AbstractHolidayCalendar,
+    GoodFriday,
+    Holiday,
+    USLaborDay,
+    USMartinLutherKingJr,
+    USMemorialDay,
+    USPresidentsDay,
+    USThanksgivingDay,
+    nearest_workday,
+    sunday_to_monday,
+)
 
-def retrieveStock(stock, start_date="2017-01-01", end_date="2017-01-01"):
-    if end_date is None:
-        end_date = datetime.now().strftime('%Y-%m-%d')
+BACKUP_DIR = "Backup"
+FIRST_DATE = "2017-01-01"
+PRICES = ["Open", "High", "Low", "Close"]
+COLUMNS = ["Date", *PRICES, "Adj Close", "Volume"]
+# yfinance collects downloads in shared variables, so two at once could mix up their prices.
+YAHOO = threading.Lock()
 
-    backup_folder = "Backup"
-    retries = 2
-    backup_path = os.path.join(backup_folder, f"{stock}.csv")
-    os.makedirs(backup_folder, exist_ok=True)
 
+class MarketHolidays(AbstractHolidayCalendar):
+    """Days the US stock market is closed. One-off closures are not known here."""
+
+    rules = [
+        Holiday("New Year's Day", month=1, day=1, observance=sunday_to_monday),
+        USMartinLutherKingJr,
+        USPresidentsDay,
+        GoodFriday,
+        USMemorialDay,
+        Holiday("Juneteenth", month=6, day=19, start_date="2022-06-01", observance=nearest_workday),
+        Holiday("Independence Day", month=7, day=4, observance=nearest_workday),
+        USLaborDay,
+        USThanksgivingDay,
+        Holiday("Christmas", month=12, day=25, observance=nearest_workday),
+    ]
+
+
+def is_session(day: pd.Timestamp) -> bool:
+    return day.weekday() < 5 and MarketHolidays().holidays(day, day).empty
+
+
+def next_session(day: pd.Timestamp) -> pd.Timestamp:
+    day += pd.Timedelta(days=1)
+    while not is_session(day):
+        day += pd.Timedelta(days=1)
+    return day
+
+
+def latest_session(now=None) -> pd.Timestamp:
+    """The last trading day whose US closing price is final."""
+    now = now or pd.Timestamp.now(tz="America/New_York")
+    day = now.normalize()
+    if now < day + pd.Timedelta(hours=16, minutes=15):
+        day -= pd.Timedelta(days=1)
+    day = day.tz_localize(None)
+    while not is_session(day):
+        day -= pd.Timedelta(days=1)
+    return day
+
+
+def tidy(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.copy()
+    # An early version of this file saved Close as "Open", Open as "Close" and Volume as "Adj Close".
+    if "Volume" not in df and "Adj Close" in df:
+        last, high = (pd.to_numeric(df[c], errors="coerce").median() for c in ("Adj Close", "High"))
+        if last > 100 * high:
+            df = df.rename(columns={"Open": "Close", "Close": "Open", "Adj Close": "Volume"})
+    df = df[[c for c in COLUMNS if c in df]]
+    # Some files carry a leftover ticker row under the header: it has no date, so it drops out.
+    df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+    for column in df.columns.drop("Date"):
+        df[column] = pd.to_numeric(df[column], errors="coerce").astype(float)
+    return df.dropna(subset=["Date", *PRICES]).sort_values("Date").reset_index(drop=True)
+
+
+def read_backup(path) -> pd.DataFrame | None:
+    if not os.path.exists(path):
+        return None
+    df = tidy(pd.read_csv(path))
+    return None if df.empty else df
+
+
+def download(stock, start, end) -> pd.DataFrame:
+    # Yahoo writes share classes with a dash: BRK.B is BRK-B there.
+    with YAHOO:
+        df = yf.download(stock.replace(".", "-"), start=start, end=end, auto_adjust=False, progress=False)
+    if df is None or df.empty:
+        raise ValueError("No rows returned from yfinance")
+    df = df.reset_index()
+    df.columns = [c[0] if isinstance(c, tuple) else c for c in df.columns]
+    missing = [c for c in ["Date", *PRICES] if c not in df]
+    if missing:
+        raise ValueError(f"Missing expected columns: {missing}")
+    df = tidy(df)
+    # While the market is open, Yahoo's last row is an unfinished day.
+    df = df[df["Date"] <= latest_session()]
+    if df.empty:
+        raise ValueError("No finished trading days returned from yfinance")
+    return df
+
+
+def replaces(new: pd.DataFrame, saved: pd.DataFrame | None) -> bool:
+    """A download may only replace a saved file when it covers the same period or more."""
+    if saved is None:
+        return True
+    week = pd.Timedelta(days=7)
+    return new["Date"].iloc[0] <= saved["Date"].iloc[0] + week and new["Date"].iloc[-1] >= saved["Date"].iloc[-1]
+
+
+def retrieveStock(stock, start_date=FIRST_DATE, end_date=None, retries=2):
+    """Prices from start_date up to, not including, end_date. No end_date means up to the latest close.
+
+    The whole history is fetched each time, so splits never leave old and new prices on different scales.
+    """
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    path = os.path.join(BACKUP_DIR, f"{stock}.csv")
+    saved = read_backup(path)
+
+    start = pd.Timestamp(start_date)
+    end = pd.Timestamp(end_date) if end_date else latest_session() + pd.Timedelta(days=1)
+    fetch_from = start if saved is None else min(start, saved["Date"].iloc[0])
+
+    df = saved
     for attempt in range(retries):
         try:
-            print(f"Attempting to retrieve {stock} data from API (attempt {attempt + 1})...")
-            stockHist = yf.download(
-                stock,
-                start=start_date,
-                end=end_date,
-                auto_adjust=False,
-                progress=False,
-            )
-            if stockHist is None or stockHist.empty:
-                raise ValueError("No rows returned from yfinance")
-
-            stockHist.reset_index(inplace=True) #resetting index
-
-            if isinstance(stockHist.columns, pd.MultiIndex):
-                stockHist.columns = [
-                    col[0] if isinstance(col, tuple) else col
-                    for col in stockHist.columns.to_flat_index()
-                ]
-
-            expected_columns = ['Date', 'Open', 'High', 'Low', 'Close', 'Adj Close', 'Volume']
-            available_columns = [col for col in expected_columns if col in stockHist.columns]
-            stockHist = stockHist[available_columns].copy()
-
-            required_columns = ['Date', 'Open', 'High', 'Low', 'Close']
-            missing_columns = [col for col in required_columns if col not in stockHist.columns]
-            if missing_columns:
-                raise ValueError(f"Missing expected columns: {missing_columns}")
-
-            #Date to datetime
-            stockHist['Date'] = pd.to_datetime(stockHist['Date'], errors='coerce')
-
-            #numeric columns to float
-            numeric_cols = ['Close', 'High', 'Low', 'Open', 'Adj Close', 'Volume']
-            for col in numeric_cols:
-                if col in stockHist.columns:
-                    stockHist[col] = pd.to_numeric(stockHist[col], errors='coerce').astype(np.float64)
-
-            stockHist = stockHist.dropna(subset=required_columns)
-
-
-            #Save backup file
-            if not stockHist.empty:
-                print(f"Successfully retrieved data from API for {stock}")
-                stockHist.to_csv(backup_path, index=False)
-                print(f"Backup saved to {backup_path}")
-                return stockHist
-
+            df = download(stock, f"{fetch_from:%Y-%m-%d}", f"{end:%Y-%m-%d}")
+            if replaces(df, saved):
+                df.to_csv(f"{path}.tmp", index=False)
+                os.replace(f"{path}.tmp", path)
+            else:
+                print(f"{stock}: the download covers less than {path}, so the saved file was kept.")
+            break
         except Exception as e:
-            print(f"API attempt {attempt + 1} failed: {e}")
+            print(f"{stock}: attempt {attempt + 1} failed: {e}")
             if attempt < retries - 1:
                 time.sleep(3)
-            else:
-                print("All API attempts failed. Checking for backup file...")
+    else:
+        print(f"{stock}: using the saved file." if saved is not None else f"{stock}: no saved file to fall back on.")
 
-    #if API fails
-    if os.path.exists(backup_path):
-        print(f"Loading data from backup file: {backup_path}")
-        stockHist = pd.read_csv(backup_path, parse_dates=['Date'])
-        start_ts = pd.to_datetime(start_date)
-        end_ts = pd.to_datetime(end_date)
-        stockHist = stockHist[(stockHist['Date'] >= start_ts) & (stockHist['Date'] <= end_ts)]
-
-        if not stockHist.empty:
-            print(f"Successfully loaded backup data for {stock}")
-            return stockHist
-        else:
-            print("Backup file exists but contains no valid data.")
-            return None
-
-    print(f"No backup file found for {stock}.")
-    return None
+    if df is None:
+        return None
+    df = df[(df["Date"] >= start) & (df["Date"] < end)].reset_index(drop=True)
+    return None if df.empty else df

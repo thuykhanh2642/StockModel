@@ -79,7 +79,7 @@ export function createChart(element) {
     styles,
     hotkey: { enabled: false },
     zoomAnchor: { main: 'cursor', xAxis: 'last_bar' },
-    layout: { barSpaceLimit: { min: 0.4, max: 80 } },
+    layout: { barSpaceLimit: { min: 0.1, max: 80 } },
     formatter: {
       formatDate: ({ timestamp, template, type }) => {
         const d = new Date(timestamp);
@@ -217,7 +217,7 @@ kc.registerIndicator({
     const all = indicator.extendData;
     const seen = indicator.result.slice(...inView(chart)).filter((d) => d.hit !== undefined);
     const day = indicator.result[crosshair.dataIndex ?? -1];
-    let value = 'None in view. Scroll to the holdout period.';
+    let value = 'None on these dates. Choose All to see them.';
     if (seen.length) value = `${seen.filter((d) => d.hit).length} of ${seen.length} right in view`;
     if (day?.hit !== undefined && crosshair.paneId) value = `Called ${day.calledUp ? 'up' : 'down'}, went ${day.wentUp ? 'up' : 'down or flat'}`;
     return { name: 'Model calls', calcParamsText: '', features: [], legends: all ? [{ title: '', value: { text: value, color: COLOR.ink2 } }] : [] };
@@ -239,6 +239,56 @@ export function callTicks({ bounding }) {
   const top = 26, row = Math.max(5, (bounding.height - top - 8) / 2);
   return [{ coord: top + row / 2, value: 1, text: 'Hit' }, { coord: top + row * 1.5 + 2, value: 0, text: 'Miss' }];
 }
+
+// Where the next close should land four times in five, drawn in the empty slot after the last bar.
+kc.registerIndicator({
+  name: 'RANGE', series: 'price', precision: 2, calcParams: [],
+  // Listed so the price axis makes room for them; draw() does the drawing.
+  figures: ['low', 'high', 'nextLow', 'nextHigh'].map((key) => ({ key, type: 'none' })),
+  calc: (bars, { extendData: e }) => bars.map((b, i) => {
+    const [low, high] = e?.past?.(b.timestamp) ?? [];
+    return { ...(low === undefined ? {} : { low, high }), ...(i === bars.length - 1 && e ? { nextLow: e.low, nextHigh: e.high } : {}) };
+  }),
+  createTooltipDataSource: ({ indicator, crosshair }) => {
+    const at = crosshair.paneId ? indicator.result[crosshair.dataIndex] : undefined;
+    const e = indicator.extendData;
+    const text = (low, high) => `${low.toFixed(2)} to ${high.toFixed(2)}`;
+    const [title, value] = at?.low !== undefined ? ['Expected that day ', text(at.low, at.high)] : ['Expected next day ', e ? text(e.low, e.high) : ''];
+    return { name: '', calcParamsText: '', features: [], legends: [{ title: { text: title, color: COLOR.ink2 }, value: { text: value, color: COLOR.ink } }] };
+  },
+  draw: ({ ctx, chart, indicator, xAxis, yAxis }) => {
+    const { from, to } = chart.getVisibleRange(), result = indicator.result;
+    const width = Math.max(4, chart.getBarSpace().gapBar);
+    ctx.fillStyle = alpha(COLOR.navy, .1);
+    ctx.beginPath();
+    let edge = [];
+    const close = () => {
+      if (edge.length > 1) {
+        edge.forEach(([x, high], i) => (i ? ctx.lineTo(x, high) : ctx.moveTo(x, high)));
+        [...edge].reverse().forEach(([x, , low]) => ctx.lineTo(x, low));
+        ctx.closePath();
+      }
+      edge = [];
+    };
+    for (let i = Math.max(0, from - 1); i < Math.min(to + 1, result.length); i++) {
+      const { low, high } = result[i] ?? {};
+      if (low === undefined) close();
+      else edge.push([xAxis.convertToPixel(i), yAxis.convertToPixel(high), yAxis.convertToPixel(low)]);
+    }
+    close();
+    ctx.fill();
+    const last = result[result.length - 1];
+    if (last?.nextLow !== undefined && to >= result.length) {
+      const x = xAxis.convertToPixel(result.length), top = yAxis.convertToPixel(last.nextHigh), bottom = yAxis.convertToPixel(last.nextLow);
+      ctx.fillStyle = alpha(COLOR.navy, .22);
+      ctx.fillRect(x - width / 2, top, width, bottom - top);
+      ctx.fillStyle = COLOR.navy;
+      ctx.fillRect(x - width / 2 - 1, top - 1, width + 2, 2);
+      ctx.fillRect(x - width / 2 - 1, bottom - 1, width + 2, 2);
+    }
+    return true;
+  },
+});
 
 // Other stocks, rebased to the main stock at the left edge of the view.
 COMPARE_COLORS.forEach((color, n) => kc.registerIndicator({
