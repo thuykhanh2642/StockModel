@@ -18,6 +18,7 @@ import earnings  # noqa: E402
 import forecasts  # noqa: E402
 import market  # noqa: E402
 import morning  # noqa: E402
+import record_forecasts  # noqa: E402
 import retrivingStock  # noqa: E402
 import server  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -621,6 +622,11 @@ def test_no_update_without_a_price_to_trust(time, raw):
     assert not morning_of(time, quote(**raw))["available"]
 
 
+def test_a_skipped_stock_says_why():
+    assert "08:14 New York, over 30 minutes old" in morning_of("08:50", quote())["reason"]
+    assert "No premarket price today" in morning_of("08:15", quote(preMarketPrice=None))["reason"]
+
+
 def test_morning_after_a_holiday_and_on_a_split():
     assert morning.window(pd.Timestamp("2026-12-31"), pd.Timestamp("2027-01-04 08:00", tz=NY)) == "premarket"
     assert morning.window(pd.Timestamp("2026-12-31"), pd.Timestamp("2027-01-01 08:00", tz=NY)) is None
@@ -640,6 +646,14 @@ def test_morning_endpoint_gives_the_redrawn_range(client, monkeypatch):
     live = client.get("/api/morning/GOOG").json()
     assert live["available"] and live["after"] == "2026-12-29" and live["low"] < close * 0.95 < live["high"]
     assert client.get("/api/morning/NVDA").json() == {"available": False, "reason": "closed"}  # its prices are old
+    raw["preMarketTime"] -= 3600
+    notes = []
+    with monkeypatch.context() as only_here:
+        only_here.setattr(forecasts, "add", lambda rows, now: len(rows))
+        assert server.record_forecasts(notes.append) == 2  # the evening range and the direction still count
+    assert any(n.startswith("GOOG: no updated range, its last premarket price was from 07:14") for n in notes)
+    assert any(n.startswith("NVDA: skipped, its prices end on") for n in notes)
+    raw["preMarketTime"] += 3600
     recorded = client.post("/api/forecasts", headers=LOCAL).json()["recorded"]
     assert recorded == 3  # evening, premarket and direction for GOOG; old prices are not forecast from
     assert client.post("/api/forecasts", headers=LOCAL).json()["recorded"] == 0
@@ -665,6 +679,15 @@ def test_first_forecast_stands_and_late_ones_are_refused(client):
     assert forecasts.add([forecast("CME", kind="open")], at("2026-12-29 16:00")) == 0
     # Over New Year the next open is on Monday 4 January.
     assert forecasts.in_time("evening", "2026-12-31", at("2027-01-04 09:00"))
+
+
+def test_run_log_keeps_earlier_runs_but_not_forever(tmp_path, monkeypatch):
+    monkeypatch.setattr(record_forecasts, "RUN_LOG", tmp_path / "Forecasts" / "runs.log")
+    monkeypatch.setattr(record_forecasts, "KEEP", 2)
+    for run in ("one", "two", "three"):
+        with record_forecasts.open_log() as log:
+            log.write(run + "\n")
+    assert record_forecasts.RUN_LOG.read_text(encoding="utf-8").split() == ["two", "three"]
 
 
 def test_two_programs_recording_at_once_count_once(client):

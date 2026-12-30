@@ -306,14 +306,19 @@ def forecast_scores(symbol: str = ""):
     return forecasts.scorecard(read_backup, clean_symbol(symbol) if symbol else None)
 
 
-def record_forecasts() -> int:
-    """Write down today's forecasts for every saved stock, if they can still be called forecasts."""
+def record_forecasts(note=lambda text: None) -> int:
+    """Write down today's forecasts for every saved stock, if they can still be called forecasts.
+
+    note(text) is told about every stock that gets no forecast, and why.
+    """
     if not morning.available():
+        note("Nothing recorded: the screener's packages are not installed.")
         return 0
     now, rows, histories = morning.now_in_new_york(), [], {}
     for symbol in local_symbols():
         df = read_backup(symbol)
         if df is None or df["Date"].iloc[-1] != retrivingStock.latest_session():
+            note(f"{symbol}: skipped, " + ("no saved prices" if df is None else f"its prices end on {df['Date'].iloc[-1]:%d %b %Y}"))
             continue
         histories[symbol] = df
         close, after = float(df["Close"].iloc[-1]), f"{df['Date'].iloc[-1]:%Y-%m-%d}"
@@ -322,7 +327,7 @@ def record_forecasts() -> int:
         try:
             rows.append(forecasts.evening_row(symbol, close, expected_range(df, *range_inputs(symbol))))
         except ValueError:
-            pass  # too little history
+            note(f"{symbol}: no evening range, too little price history")
         metadata = load_training_metadata(symbol)
         if metadata and metadata.get("model_version") == MODEL_VERSION and (MODEL_DIR / f"{symbol}.pkl").exists():
             try:
@@ -330,22 +335,27 @@ def record_forecasts() -> int:
                 rows.append(forecasts.direction_row(symbol, close, after, call["chance_up"]))
             except Exception as exc:
                 print(f"{symbol}: no direction to record: {type(exc).__name__}")
+        else:
+            note(f"{symbol}: no direction, it has no up-to-date trained model")
     active = [s for s, df in histories.items() if morning.window(df["Date"].iloc[-1], now)]
     if active:
         try:
             quotes = morning.fetch(active)
         except Exception as exc:
             print(f"This morning's prices could not be read: {type(exc).__name__}")
-            quotes = {}
-        for symbol in active:
+            quotes = None
+        for symbol in active if quotes is not None else []:
             df = histories[symbol]
             reading = morning.read(symbol, df, quotes.get(symbol), now)
-            if reading["available"]:
-                try:
-                    forecast = morning_range(df, reading["gap"], reading["price"], *range_inputs(symbol))
-                except ValueError:
-                    continue
-                rows.append(forecasts.morning_row(symbol, float(df["Close"].iloc[-1]), reading, forecast))
+            if not reading["available"]:
+                note(f"{symbol}: no updated range, {reading['reason']}")
+                continue
+            try:
+                forecast = morning_range(df, reading["gap"], reading["price"], *range_inputs(symbol))
+            except ValueError:
+                note(f"{symbol}: no updated range, too little price history")
+                continue
+            rows.append(forecasts.morning_row(symbol, float(df["Close"].iloc[-1]), reading, forecast))
     return forecasts.add(rows, now)
 
 

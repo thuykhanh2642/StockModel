@@ -55,7 +55,11 @@ def read(symbol: str, df: pd.DataFrame, quote: dict | None, now: datetime) -> di
     if part == "premarket":
         row = classify(Listing(symbol=symbol, name=symbol, exchange=""), quote, now, FRESH_MINUTES, watched=True)
         if row.status != Status.FRESH:
-            return {"available": False, "reason": "no recent premarket price"}
+            reason = f"no usable premarket price ({row.status.value})"
+            if row.status == Status.STALE:
+                at = row.premarket_time.astimezone(NEW_YORK)
+                reason = f"its last premarket price was from {at:%H:%M} New York, over {FRESH_MINUTES} minutes old"
+            return {"available": False, "reason": reason}
         price, close, at = row.premarket_price, row.previous_close, row.premarket_time
     else:
         traded = _timestamp(quote.get("regularMarketTime"))

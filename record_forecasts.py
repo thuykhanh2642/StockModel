@@ -10,7 +10,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-RUN_LOG = Path(__file__).resolve().parent / "Forecasts" / "last_run.log"
+RUN_LOG = Path(__file__).resolve().parent / "Forecasts" / "runs.log"
+KEEP = 1000  # lines, about a month of runs
 
 
 def main() -> None:
@@ -24,11 +25,19 @@ def main() -> None:
         except Exception as exc:  # one stock must not stop the others
             print(f"{symbol}: could not be updated: {type(exc).__name__}")
     market.state()
-    print(f"{server.record_forecasts()} forecasts recorded in {server.forecasts.LOG}")
+    print(f"{server.record_forecasts(note=print)} forecasts recorded in {server.forecasts.LOG}")
+
+
+def open_log():
+    """The log of runs, with earlier runs kept and the oldest lines dropped."""
+    RUN_LOG.parent.mkdir(exist_ok=True)
+    old = RUN_LOG.read_text(encoding="utf-8").splitlines()[-KEEP:] if RUN_LOG.exists() else []
+    log = RUN_LOG.open("w", encoding="utf-8", buffering=1)
+    log.writelines(line + "\n" for line in [*old, ""])
+    return log
 
 
 if __name__ == "__main__":
     if sys.stdout is None:  # started without a window: keep what happened in a file
-        RUN_LOG.parent.mkdir(exist_ok=True)
-        sys.stdout = sys.stderr = RUN_LOG.open("w", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = open_log()
     main()
