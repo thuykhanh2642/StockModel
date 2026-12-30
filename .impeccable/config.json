@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "web/index.html"
+        ],
+        "createdAt": "2026-12-30T04:10:51.779Z",
+        "reason": "Claude decided: .bar.open is the indeterminate training progress bar, shown only while an open-ended search runs, and it stops under reduced motion"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "web/index.html"
+        ],
+        "createdAt": "2026-12-30T04:10:51.937Z",
+        "reason": "Claude decided: page is light (#fbfcfe); shadows are offset elevation on menus plus a solid unblurred selection ring on colour swatches"
+      }
+    ]
+  }
+}

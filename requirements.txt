@@ -1,0 +1,17 @@
+# Workspace (server.py)
+fastapi>=0.115
+uvicorn>=0.30
+
+# Data and model
+joblib
+matplotlib
+numpy
+pandas
+scikit-learn
+scipy
+yfinance
+
+# Old dashboard (prototype.py)
+plotly
+requests
+streamlit
