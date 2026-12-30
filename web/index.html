@@ -46,6 +46,9 @@
   <div class="app" id="app">
     <nav class="rail" aria-label="Stocks">
       <h1>StockModel</h1>
+      <div class="seg views" role="group" aria-label="Page" id="views">
+        <button data-v="chart">Charts</button><button data-v="movers">Movers</button>
+      </div>
       <div class="search">
         <svg class="icon"><use href="#i-search"/></svg>
         <input id="search" type="text" role="combobox" autocomplete="off" spellcheck="false"
@@ -58,13 +61,16 @@
       <p class="fresh" id="fresh" role="status"></p>
     </nav>
 
-    <main class="main">
+    <main class="movers" id="movers" hidden></main>
+
+    <main class="main" id="charts">
       <header class="quote">
         <div class="quote-id">
           <h2><span id="symbol"></span> <span class="company" id="company"></span></h2>
           <p class="price"><span id="price"></span></p>
           <p class="asof"><span id="change"></span> <span id="asof"></span>
             <button class="link" id="update" hidden>Update prices</button></p>
+          <p class="asof" id="morning" hidden></p>
         </div>
         <dl class="stats" id="stats"></dl>
       </header>
@@ -123,6 +129,8 @@
     <button class="row" id="save-png">Chart as an image</button>
     <button class="row" id="save-csv">Visible prices as CSV</button>
   </div>
+  <div class="pop" id="scan-settings" popover></div>
+  <div class="pop" id="connections" popover></div>
   <div class="pop keys" id="help" popover>
     <h3>Keyboard shortcuts</h3>
     <dl id="keys"></dl>

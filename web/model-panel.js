@@ -6,8 +6,8 @@ const pct = (n) => `${(n * 100).toFixed(1)}%`;
 const gain = (n) => `${signed(n * 100)}%`; // search scores: improvement over one constant guess
 let job = { status: 'idle' }, timer = null, target = null, rounds = '10';
 
-export function renderModel(panel, stock, model, actions, range, market) {
-  target = { panel, stock, model, actions, range, market };
+export function renderModel(panel, stock, model, actions, range, market, morning) {
+  target = { panel, stock, model, actions, range, market, morning };
   draw();
   if (!timer) poll();
 }
@@ -23,17 +23,17 @@ async function poll() {
 }
 
 function draw() {
-  const { panel, stock, model, range, market } = target;
+  const { panel, stock, model, range, market, morning } = target;
   if (!stock) return;
   const kept = [...panel.querySelectorAll('details[open]')].map((d) => d.dataset.id);
   panel.replaceChildren(
-    el('h2', {}, 'Expected range'), ...rangeSummary(stock, range, market),
+    el('h2', {}, 'Expected range'), ...rangeSummary(stock, range, market, morning),
     el('h2', {}, 'Direction'), ...summary(stock, model), el('div', { class: 'train', id: 'train' }), ...details(stock, model));
   panel.querySelectorAll('details').forEach((d) => { if (kept.includes(d.dataset.id)) d.open = true; });
   drawTraining();
 }
 
-function rangeSummary(stock, r, market) {
+function rangeSummary(stock, r, market, morning) {
   if (!r) return [el('p', { class: 'quiet' }, 'Working out the range')];
   if (!r.exists) return [el('p', { class: 'quiet' }, `${stock.symbol} needs about two years of prices for this.`)];
   const ratio = r.move / r.usual, t = r.test, e = r.earnings;
@@ -41,6 +41,9 @@ function rangeSummary(stock, r, market) {
   const out = [el('p', { class: 'call' }, `${r.low.toFixed(2)} to ${r.high.toFixed(2)} at the next close after ${longDate(Date.parse(r.after))}`)];
   // The market reading only speaks for ranges made on the same evening.
   const m = market?.date === r.after ? market : null;
+  // A scan made after this range, before the close it describes.
+  const shock = morning?.date > r.after && morning.market?.warning;
+  if (shock) out.push(el('p', { class: 'warn' }, `${morning.market.line} In testing only about 4 in 10 closes held on days like this, so don't count on this range.`));
   if (m?.alarm) {
     // 36 alarm days in testing: 62% inside, against 80%. See market.py.
     out.push(el('p', { class: 'warn' }, `Unusual market: ${pct(m.share)} of closes across ${m.companies} large stocks broke out of their ranges over the last ${m.days} days, when about 20% is normal. On days like this only about 6 in 10 held in testing, so don't count on this range.`));
@@ -53,7 +56,7 @@ function rangeSummary(stock, r, market) {
         : 'Earnings are due before this close, and there are too few past reports to allow for them. Expect a bigger move than this.'),
       el('p', {}, `That is a move of up to ±${pct(r.move)}, ${mood}.`),
     );
-  } else out.push(el('p', {}, `${m?.alarm ? '' : 'An 80% chance of landing inside. '}That is a move of up to ±${pct(r.move)}, ${mood}.`));
+  } else out.push(el('p', {}, `${m?.alarm || shock ? '' : 'An 80% chance of landing inside. '}That is a move of up to ±${pct(r.move)}, ${mood}.`));
   out.push(
     el('p', {}, `${pct(t.inside)} of closes landed inside over ${t.days} test days. ${t.gain > 0.005
       ? `The error was ${pct(t.gain)} lower than going by the last 20 days.` : 'Going by the last 20 days does about as well.'}`),

@@ -25,6 +25,7 @@ os.chdir(ROOT)  # the existing modules use paths relative to the project
 
 import earnings  # noqa: E402
 import market  # noqa: E402
+import movers  # noqa: E402
 import retrivingStock  # noqa: E402
 from move_size import expected_range, shared_widths  # noqa: E402
 from model_utils import (  # noqa: E402
@@ -400,6 +401,9 @@ def training_start(symbol: str, rounds: int = 10, x_stockmodel: str | None = Hea
         raise HTTPException(400, f"{symbol} has too little price history to train on. It needs about two years.")
     training.start(symbol, df, rounds or None)
     return training.report()
+
+
+app.include_router(movers.router)
 
 
 # ---------- page ----------

@@ -17,6 +17,7 @@ Many bad days only start after the open, so no warning does not mean a calm day.
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from datetime import time as clock
@@ -47,6 +48,8 @@ MARKET_WORDS = re.compile(
     r"\b(futures|wall street|stock market|stocks|equities|s&p 500|nasdaq|dow|markets?)\b", re.I
 )
 
+# yfinance collects downloads in shared variables. StockModel replaces this with its own lock.
+YAHOO = threading.Lock()
 HistoryFetcher = Callable[[list[str], date], dict[str, pd.DataFrame]]
 
 
@@ -67,9 +70,10 @@ def fetch_history(symbols: list[str], today: date) -> dict[str, pd.DataFrame]:
     """Daily prices up to the session before today."""
     import yfinance as yf
 
-    table = yf.download(
-        symbols, start=HISTORY_FROM, end=today.isoformat(), auto_adjust=False, progress=False
-    )
+    with YAHOO:
+        table = yf.download(
+            symbols, start=HISTORY_FROM, end=today.isoformat(), auto_adjust=False, progress=False
+        )
     frames = {}
     for symbol in symbols:
         try:

@@ -2,6 +2,7 @@ import {
   createChart, callTicks, inView, barIndex, longDate, overlayStyles, signed, toBars, TOOLS, INKS, INDICATORS, COMPARE_COLORS, COLOR,
 } from './chart-kit.js';
 import { renderModel } from './model-panel.js';
+import { latestScan, loadMovers, moverIn, renderConnections, renderScanSettings, showMover } from './movers.js';
 
 const $ = (id) => document.getElementById(id);
 const MAIN = 'candle_pane';
@@ -29,16 +30,19 @@ function icon(name) {
   svg.append(use);
   return svg;
 }
-export async function api(path, method = 'GET') {
+export async function api(path, method = 'GET', body) {
   let reply;
   try {
-    reply = await fetch(`/api/${path}`, { method, headers: method === 'POST' ? { 'X-StockModel': '1' } : {} });
+    reply = await fetch(`/api/${path}`, {
+      method, body: body && JSON.stringify(body),
+      headers: { ...(method === 'POST' && { 'X-StockModel': '1' }), ...(body && { 'Content-Type': 'application/json' }) },
+    });
   } catch {
     throw new Error('The StockModel server is not answering. Check that server.py is still running.');
   }
-  const body = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'The server could not do that. Try again.');
-  return body;
+  const answer = await reply.json().catch(() => ({}));
+  if (!reply.ok) throw new Error(typeof answer.detail === 'string' ? answer.detail : 'The server could not do that. Try again.');
+  return answer;
 }
 const store = {
   read(key, fallback) { try { return JSON.parse(localStorage.getItem(`sm.${key}`)) ?? fallback; } catch { return fallback; } },
@@ -67,6 +71,7 @@ let wanted = null; // the stock last asked for, which may still be loading
 const chart = createChart($('chart'));
 let fitted = null; // the range button in force, until the reader zooms or pans
 new ResizeObserver(() => {
+  if (!$('chart').clientWidth) return; // hidden behind the movers page
   chart.resize();
   if (current) sizePanes();
 }).observe($('chart'));
@@ -80,7 +85,7 @@ async function loadTickers() {
 }
 function renderTickers() {
   $('tickers').replaceChildren(...tickers.map((t) => el('li', {},
-    el('button', { 'aria-current': String(t.symbol === current?.symbol), title: t.name, onclick: () => open(t.symbol) },
+    el('button', { 'aria-current': String(t.symbol === current?.symbol), title: t.name, onclick: () => (page === 'chart' ? open(t.symbol) : openStock(t.symbol)) },
       el('b', {}, t.symbol), el('span', {}, t.close.toFixed(2)), el('span', { class: tone(t.change) }, `${signed(t.change)}%`)))));
 }
 
@@ -94,7 +99,7 @@ async function open(symbol) {
   wanted = symbol;
   finishTool();
   closeResults();
-  history.replaceState(null, '', `?s=${encodeURIComponent(symbol)}`);
+  history.replaceState(null, '', page === 'movers' ? '?v=movers' : `?s=${encodeURIComponent(symbol)}`);
   const known = tickers.some((t) => t.symbol === symbol);
   if (current?.symbol !== symbol) showState(el('p', {}, known ? `Loading ${symbol}` : `Downloading daily prices for ${symbol}`));
   try {
@@ -117,7 +122,7 @@ async function open(symbol) {
     finishTool();
     showBars();
     if (tool) startTool(tool);
-    renderModel($('panel'), current, null, modelActions, range, market);
+    renderModel($('panel'), current, null, modelActions, range, market, latestScan());
     loadRange(id);
   } catch (error) {
     if (id !== loadId) return;
@@ -130,14 +135,17 @@ async function open(symbol) {
 
 async function loadMarket() {
   try { market = await api('market'); } catch { market = { date: null }; }
-  if (current) renderModel($('panel'), current, model, modelActions, range, market);
+  drawPanel();
+}
+function drawPanel() {
+  if (current) renderModel($('panel'), current, model, modelActions, range, market, latestScan());
 }
 async function loadRange(id) {
   let result;
   try { result = await api(`range/${current.symbol}`); } catch { result = { exists: false }; }
   if (id !== loadId) return;
   range = result;
-  renderModel($('panel'), current, model, modelActions, range, market);
+  drawPanel();
   applyRange();
 }
 async function loadModel(id = loadId) {
@@ -146,7 +154,7 @@ async function loadModel(id = loadId) {
   try { result = await api(`model/${symbol}`); } catch (error) { result = { exists: true, error: error.message, calls: [], log: [] }; }
   if (id !== loadId) return;
   model = result;
-  renderModel($('panel'), current, model, modelActions, range, market);
+  drawPanel();
   applyCalls();
 }
 const modelActions = {
@@ -154,7 +162,39 @@ const modelActions = {
   open: (symbol) => open(symbol),
 };
 
+/* ---------- pages ---------- */
+
+let page = 'chart';
+function showPage(name) {
+  page = name;
+  press($('views'), name);
+  $('movers').hidden = name !== 'movers';
+  $('charts').hidden = name === 'movers';
+  $('panel').hidden = name === 'movers';
+  $('app').classList.toggle('on-movers', name === 'movers');
+  history.replaceState(null, '', name === 'movers' ? '?v=movers' : current ? `?s=${encodeURIComponent(current.symbol)}` : location.pathname);
+  if (name === 'movers') finishTool();
+}
+export function openStock(symbol) {
+  showPage('chart');
+  scrollTo(0, 0);
+  if (symbol !== current?.symbol) open(symbol);
+}
+$('views').onclick = (e) => { if (e.target.dataset.v) showPage(e.target.dataset.v); };
+
+// What this morning's scan says about the stock on screen.
+function renderMorning() {
+  const scan = latestScan(), mover = current && moverIn(scan, current.symbol);
+  $('morning').hidden = !mover || mover.doubt !== null;
+  if ($('morning').hidden) return;
+  $('morning').replaceChildren(
+    el('span', { class: tone(mover.gap) }, `${mover.gap > 0 ? 'Up' : 'Down'} ${Math.abs(mover.gap).toFixed(1)}%`),
+    ` before the open on ${longDate(Date.parse(scan.date))}. `,
+    el('button', { class: 'link', onclick: () => { showPage('movers'); showMover(current.symbol); } }, 'See why'));
+}
+
 function renderQuote() {
+  renderMorning();
   const { symbol, name, close, change, last_date, bars: rows } = current;
   $('symbol').textContent = symbol;
   $('company').textContent = name;
@@ -228,6 +268,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden || refreshing || Date.now() - checkedAt < 36e5) return;
   tried.clear();
   loadMarket();
+  loadMovers();
   try { await loadTickers(); await refreshPrices(); } catch { /* the server is off; the next action says so */ }
 });
 
@@ -263,7 +304,8 @@ function choose(i) {
   const { symbol } = options[i];
   search.value = '';
   search.blur();
-  open(symbol);
+  if (page === 'chart') open(symbol);
+  else openStock(symbol);
 }
 async function runSearch() {
   const id = ++searchId, q = search.value.trim();
@@ -713,6 +755,8 @@ for (const pop of document.querySelectorAll('.pop')) {
     if (e.newState !== 'open') return;
     if (pop.id === 'indicators') renderIndicators();
     if (pop.id === 'compare') renderCompare();
+    if (pop.id === 'scan-settings') renderScanSettings(pop);
+    if (pop.id === 'connections') renderConnections(pop);
   });
   pop.addEventListener('toggle', (e) => {
     if (e.newState !== 'open') return;
@@ -756,6 +800,7 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape') return finishTool();
   if (document.querySelector('.pop:popover-open') && e.key !== '?') return;
+  if (page === 'movers' && e.key !== '/') return;
   const name = e.key === '=' ? '+' : e.key === 'Backspace' ? 'Delete' : e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const hit = KEYS.find(([key]) => key === name);
   if (hit) { e.preventDefault(); hit[2](); }
@@ -771,10 +816,17 @@ renderTool('cursor');
 renderHistory();
 try {
   await loadTickers();
-  const asked = new URLSearchParams(location.search).get('s')?.toUpperCase();
-  const first = asked ?? store.read('last', null) ?? tickers.find((t) => t.has_model && t.symbol === 'GOOG')?.symbol ?? tickers[0]?.symbol;
-  if (first && tickers.some((t) => t.symbol === first)) await open(first);
-  else if (tickers.length) await open(tickers[0].symbol);
+  const query = new URLSearchParams(location.search), asked = query.get('s')?.toUpperCase();
+  showPage(query.get('v') === 'movers' ? 'movers' : 'chart');
+  loadMovers(() => { renderMorning(); drawPanel(); });
+  const saved = (s) => tickers.some((t) => t.symbol === s);
+  const first = (saved(asked) ? asked : null) ?? store.read('last', null) ?? tickers.find((t) => t.has_model && t.symbol === 'GOOG')?.symbol ?? tickers[0]?.symbol;
+  const start = saved(first) ? first : tickers[0]?.symbol;
+  if (asked && !saved(asked)) {
+    // A link may come from anywhere, so it can suggest a download but not start one.
+    showState(el('p', {}, `${asked.slice(0, 12)} is not saved yet.`), el('button', { class: 'primary', onclick: () => open(asked) }, 'Download its prices'),
+      start && el('button', { class: 'link', onclick: () => open(start) }, `Open ${start} instead`));
+  } else if (start) await open(start);
   else showState(el('p', {}, 'No stocks saved yet. Search for one to download its prices.'));
   loadMarket();
   refreshPrices();
