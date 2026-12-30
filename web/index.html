@@ -1,9 +1,14 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#16273a">
+  <script>
+    // Before anything is drawn, so a saved light theme never flashes dark.
+    try { if (localStorage.getItem('sm.theme') === '"light"') document.documentElement.dataset.theme = 'light'; } catch { /* no storage: stay dark */ }
+  </script>
   <title>StockModel</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/libre-franklin-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -39,13 +44,18 @@
       <symbol id="i-down" viewBox="0 0 20 20"><path d="M5.5 8l4.5 4.5L14.5 8"/></symbol>
       <symbol id="i-panel" viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="1"/><path d="M12 4v12"/></symbol>
       <symbol id="i-lock" viewBox="0 0 20 20"><rect x="4.5" y="9" width="11" height="7.5" rx="1"/><path d="M7 9V6.5a3 3 0 016 0V9"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.500v1.800M10 15.700v1.800M2.500 10h1.800M15.700 10h1.800M4.700 4.700l1.300 1.300M14 14l1.300 1.300M4.700 15.300l1.300-1.300M14 6l1.300-1.300"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.500 11.800A6.800 6.800 0 018.200 3.500a6.800 6.800 0 108.300 8.300z"/></symbol>
       <symbol id="i-help" viewBox="0 0 20 20"><path d="M7.3 7.4a2.8 2.8 0 115 1.8c-.9.8-2.2 1.2-2.2 2.8M10 15.2v.3"/></symbol>
     </defs>
   </svg>
 
   <div class="app" id="app">
     <nav class="rail" aria-label="Stocks">
-      <h1>StockModel</h1>
+      <div class="brand">
+        <h1>StockModel</h1>
+        <button class="ib" id="theme"><svg class="icon i-day"><use href="#i-sun"/></svg><svg class="icon i-night"><use href="#i-moon"/></svg></button>
+      </div>
       <div class="seg views" role="group" aria-label="Page" id="views">
         <button data-v="chart">Charts</button><button data-v="movers">Movers</button>
       </div>

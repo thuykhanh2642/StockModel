@@ -21,11 +21,20 @@ Then open http://127.0.0.1:8000. Prices update when the page opens. Scans need p
 | Forecast | Tested on days it had not seen | Verdict |
 |---|---|---|
 | Expected range (`move_size.py`) | About 79% of closes inside an 80% range | Useful. Less certain when earnings are due |
+| The same, redrawn each morning (`morning.py`) | 14% better than the evening range, on all 20 stocks | Useful. Tested with opening prices, not premarket ones |
 | Lasting market trouble (`market.py`) | On those days about 6 in 10 closes stay in range | Late by design: it sees trouble that lasts |
 | Morning shock (`screener/market_screener/market.py`) | Caught 5 of the 15 worst days, with 4 false alarms | Useful. Many bad days start after the open |
 | Up or down (`main_training.py`) | About as good as a coin flip | An experiment. Do not rely on it |
 
 Each file explains its method and how it was tested.
+
+### The real track record
+
+Every forecast is written to `Forecasts/log.csv` before its outcome is known, and never changed afterwards. The page scores them under **Real track record**. It records whenever the page is open. To keep the record complete without opening it, run this after the close, before the open and just after it (Windows Task Scheduler can do it):
+
+```sh
+python record_forecasts.py
+```
 
 ## Layout
 
@@ -34,9 +43,10 @@ Each file explains its method and how it was tested.
 | `server.py`, `movers.py` | The local web server |
 | `web/` | The page |
 | `retrivingStock.py`, `earnings.py` | Prices and earnings dates from Yahoo Finance |
-| `move_size.py`, `market.py` | The expected range and the lasting-trouble warning |
+| `move_size.py`, `morning.py`, `market.py` | The expected range, its morning update and the lasting-trouble warning |
+| `forecasts.py`, `record_forecasts.py` | The record of forecasts and how they did |
 | `Features.py`, `model_utils.py`, `main_training.py` | The direction model |
-| `Backup/`, `Earnings/`, `saved_models/`, `ResultsCSV/` | Saved data and models |
+| `Backup/`, `Earnings/`, `Forecasts/`, `saved_models/`, `ResultsCSV/` | Saved data, forecasts and models |
 | `screener/` | The premarket screener. The Movers page uses its code, and it still runs as its own app: see `screener/README.md` |
 | `prototype.py` | The original dashboard: `streamlit run prototype.py` |
 

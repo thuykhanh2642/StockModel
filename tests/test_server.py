@@ -15,15 +15,26 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import earnings  # noqa: E402
+import forecasts  # noqa: E402
 import market  # noqa: E402
+import morning  # noqa: E402
 import retrivingStock  # noqa: E402
 import server  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from Features import calculate_features  # noqa: E402
-from move_size import expected_range, outside_range, reaction_days, report_multiples, shared_widths  # noqa: E402
+from move_size import (
+    expected_range,
+    morning_range,
+    outside_range,
+    reaction_days,
+    report_multiples,
+    shared_widths,
+    widening,
+)  # noqa: E402
 from model_utils import MODEL_VERSION, build_supervised_dataset, get_feature_columns  # noqa: E402
 
 LOCAL = {"X-StockModel": "1"}
+NY = "America/New_York"
 TODAY = pd.Timestamp("2026-12-29")
 
 
@@ -74,6 +85,8 @@ def client(tmp_path, monkeypatch, yahoo):
         (tmp_path / name).mkdir()
         monkeypatch.setattr(server, attribute, tmp_path / name)
     monkeypatch.setattr(server, "training", server.Training())
+    monkeypatch.setattr(market, "HISTORY", tmp_path / "market_misses.csv")
+    monkeypatch.setattr(forecasts, "LOG", tmp_path / "Forecasts" / "log.csv")
     monkeypatch.chdir(tmp_path)
 
     goog = prices("2017-01-03", "2023-12-29")
@@ -486,24 +499,36 @@ def crowd(shaken_companies):
     return {c: shaken(df, 3) if i < shaken_companies else df for i, (c, df) in enumerate(calm.items())}
 
 
+def reading(prices_by_company, session=TODAY):
+    found = market.daily_shares(prices_by_company, session, 10)
+    return None if found is None else market.measure(found, session)
+
+
 def test_alarm_needs_many_stocks_not_one():
-    assert not market.measure(crowd(0), TODAY)["alarm"]
-    assert not market.measure(crowd(3), TODAY)["alarm"]
-    reading = market.measure(crowd(27), TODAY)
-    assert reading["alarm"] and reading["share"] >= 0.4 and reading["companies"] == 30
+    assert not reading(crowd(0))["alarm"]
+    assert not reading(crowd(3))["alarm"]
+    shaken_day = reading(crowd(27))
+    assert shaken_day["alarm"] and shaken_day["share"] >= 0.4
 
 
 def test_misses_are_judged_against_ranges_made_beforehand():
     df = prices("2020-01-01", "2026-12-29")
-    assert list(outside_range(shaken(df, 1), 5)[:4]) == list(outside_range(df, 5)[:4])
-    assert outside_range(shaken(df, 1), 5)[-1]
+    before, after = outside_range(df, 5), outside_range(shaken(df, 1), 5)
+    assert list(after[:4]) == list(before[:4]) and after.iloc[-1] and after.index[-1] == TODAY
     assert outside_range(df.tail(200), 5) is None
 
 
 def test_too_few_or_old_companies_give_no_reading():
     few = dict(list(crowd(0).items())[:market.ENOUGH - 1])
-    assert market.measure(few, TODAY) is None
-    assert market.measure(crowd(0), TODAY + pd.Timedelta(days=1)) is None
+    assert reading(few) is None
+    assert reading(crowd(0), TODAY + pd.Timedelta(days=1)) is None
+
+
+def test_market_record_grows_and_never_changes(client):
+    days = pd.bdate_range(end="2026-12-29", periods=4)
+    market.save(pd.Series([0.1, 0.2, 0.3], index=days[:3]))
+    market.save(pd.Series([0.9, 0.4], index=days[2:]))
+    assert list(market.shares()) == [0.1, 0.2, 0.3, 0.4] and list(market.shares().index) == list(days)
 
 
 def test_market_check_runs_once_a_day_and_retries_after_a_failure(client, monkeypatch):
@@ -517,14 +542,158 @@ def test_market_check_runs_once_a_day_and_retries_after_a_failure(client, monkey
 
     monkeypatch.setattr(market, "download", fake)
     monkeypatch.setattr(market, "_latest", {})
+    # Last opened a week ago: only the days since then are worked out.
+    market.save(pd.Series(0.2, index=pd.bdate_range(end="2026-12-22", periods=30)))
     assert client.get("/api/market").json() == {"date": None}
     assert client.get("/api/market").json()["alarm"]
     assert client.get("/api/market").json()["date"] == "2026-12-29" and len(calls) == 2
 
 
+# ---------- self-adjusting width ----------
+
+def test_width_follows_the_market_only_as_known_that_evening():
+    dates = pd.Series(pd.bdate_range(end="2026-12-29", periods=30))
+    calm = pd.Series(0.2, index=pd.DatetimeIndex(dates))
+    assert np.allclose(widening(calm, dates), 1) and np.allclose(widening(None, dates), 1)
+    storm = calm.copy()
+    storm.iloc[-5:] = 0.9
+    wide = widening(storm, dates)
+    assert np.allclose(wide[:-5], 1) and all(np.diff(wide[-6:]) > 0) and 1.4 < wide[-1] < 2.1
+    # A record that stopped long ago says nothing about now.
+    assert widening(storm.iloc[:10], dates)[-1] == 1
+
+
+def test_wider_market_widens_the_band():
+    df = prices("2017-01-02", "2026-12-29")
+    storm = pd.Series(0.8, index=pd.DatetimeIndex(df["Date"].tail(10)))
+    calm, wide = expected_range(df), expected_range(df, shares=storm)
+    assert wide["move"] == pytest.approx(calm["move"] * (1 + wide["widened"]), rel=1e-3) and wide["widened"] > 0.5
+
+
+# ---------- the morning update ----------
+
+def test_morning_range_surrounds_the_new_price_and_holds_as_often_as_it_says():
+    df = spells()
+    last = df["Close"].iloc[-1]
+    result = morning_range(df, 0.05, last * 1.05)
+    assert result["low"] < last * 1.05 < result["high"]
+    assert (result["low"] + result["high"]) / 2 == pytest.approx(last * 1.05)
+    assert 0.72 < result["test"]["inside"] < 0.88
+
+
+def test_morning_range_uses_nothing_from_the_day_itself():
+    df = prices("2017-01-02", "2026-12-29")
+    cut = 2400
+    changed = df.copy()
+    changed.loc[cut:, ["Open", "High", "Low", "Close"]] *= 3
+    assert morning_range(df.head(cut), 0.01, 50.0) == morning_range(changed.head(cut), 0.01, 50.0)
+
+
+def quote(**extra):
+    base = {
+        "symbol": "GOOG", "quoteType": "EQUITY", "regularMarketPrice": 100.0, "regularMarketPreviousClose": 99.0,
+        "regularMarketTime": pd.Timestamp("2026-12-29 16:00", tz=NY).timestamp(), "preMarketPrice": 95.0,
+        "preMarketTime": pd.Timestamp("2026-12-30 08:14", tz=NY).timestamp(), "preMarketChangePercent": -5.0}
+    return {**base, **extra}
+
+
+def morning_of(time, raw, close=100.0):
+    df = pd.DataFrame({"Date": pd.bdate_range(end="2026-12-29", periods=3), "Close": [98.0, 99.0, close]})
+    return morning.read("GOOG", df, raw, pd.Timestamp(f"2026-12-30 {time}", tz=NY).to_pydatetime())
+
+
+def test_premarket_then_opening_price():
+    early = morning_of("08:15", quote())
+    assert early["kind"] == "premarket" and early["price"] == 95.0 and early["gap"] == pytest.approx(-0.05)
+    opened = quote(regularMarketTime=pd.Timestamp("2026-12-30 11:00", tz=NY).timestamp(), regularMarketOpen=96.0,
+                   regularMarketPrice=90.0, regularMarketPreviousClose=100.0)
+    later = morning_of("11:00", opened)
+    # The opening price, not the latest one: that is what was tested.
+    assert later["kind"] == "open" and later["price"] == 96.0 and later["gap"] == pytest.approx(-0.04)
+
+
+@pytest.mark.parametrize("time, raw", [
+    ("03:30", {}), ("16:01", {}), ("08:50", {}),  # too early, too late, a price over half an hour old
+    ("08:15", {"preMarketPrice": None}), ("09:31", {}),  # no price; not traded yet today
+    ("08:15", {"regularMarketPrice": 90.0, "preMarketChangePercent": 5.55}),  # another last close than ours
+])
+def test_no_update_without_a_price_to_trust(time, raw):
+    assert not morning_of(time, quote(**raw))["available"]
+
+
+def test_morning_after_a_holiday_and_on_a_split():
+    assert morning.window(pd.Timestamp("2026-12-31"), pd.Timestamp("2027-01-04 08:00", tz=NY)) == "premarket"
+    assert morning.window(pd.Timestamp("2026-12-31"), pd.Timestamp("2027-01-01 08:00", tz=NY)) is None
+    action = {"meta": {"eventType": "SPLIT", "splitRatio": "1:10", "dateEpochMs": pd.Timestamp("2026-12-30", tz=NY).timestamp() * 1000}}
+    split = morning_of("08:15", quote(preMarketPrice=1050.0, preMarketChangePercent=5.0, corporateActions=[action]))
+    assert split["available"] and split["gap"] == pytest.approx(0.05) and "reverse split" in split["split"]
+
+
+def test_morning_endpoint_gives_the_redrawn_range(client, monkeypatch):
+    prices("2017-01-03", "2026-12-29").to_csv("Backup/GOOG.csv", index=False)
+    last = client.get("/api/symbols").json()["symbols"]
+    close = next(r["close"] for r in last if r["symbol"] == "GOOG")
+    raw = quote(regularMarketPrice=close, preMarketPrice=close * 0.95)
+    monkeypatch.setattr(morning, "available", lambda: True)
+    monkeypatch.setattr(morning, "now_in_new_york", lambda: pd.Timestamp("2026-12-30 08:15", tz=NY).to_pydatetime())
+    monkeypatch.setattr(morning, "fetch", lambda symbols: {s: raw for s in symbols})
+    live = client.get("/api/morning/GOOG").json()
+    assert live["available"] and live["after"] == "2026-12-29" and live["low"] < close * 0.95 < live["high"]
+    assert client.get("/api/morning/NVDA").json() == {"available": False, "reason": "closed"}  # its prices are old
+    recorded = client.post("/api/forecasts", headers=LOCAL).json()["recorded"]
+    assert recorded == 3  # evening, premarket and direction for GOOG; old prices are not forecast from
+    assert client.post("/api/forecasts", headers=LOCAL).json()["recorded"] == 0
+
+
+# ---------- the record of forecasts ----------
+
+def forecast(symbol="GOOG", after="2026-12-28", kind="evening", low=-0.02, high=0.02, **extra):
+    return {"symbol": symbol, "after": after, "kind": kind, "close": 100.0, "price": 100.0, "low": low, "high": high, **extra}
+
+
+def at(text):
+    return pd.Timestamp(text, tz=NY).to_pydatetime()
+
+
+def test_first_forecast_stands_and_late_ones_are_refused(client):
+    assert forecasts.add([forecast()], at("2026-12-28 18:00")) == 1
+    assert forecasts.add([forecast(low=-0.5, high=0.5)], at("2026-12-29 09:00")) == 0
+    assert forecasts.read()["low"].tolist() == [-0.02]
+    late = [forecast("NVDA"), forecast("NVDA", kind="premarket"), forecast("NVDA", kind="direction", chance_up=0.6)]
+    assert forecasts.add(late, at("2026-12-29 09:30")) == 0
+    assert forecasts.add([forecast("NVDA", kind="open")], at("2026-12-29 11:00")) == 1
+    assert forecasts.add([forecast("CME", kind="open")], at("2026-12-29 16:00")) == 0
+    # Over New Year the next open is on Monday 4 January.
+    assert forecasts.in_time("evening", "2026-12-31", at("2027-01-04 09:00"))
+
+
+def test_two_programs_recording_at_once_count_once(client):
+    forecasts.add([forecast()], at("2026-12-28 18:00"))
+    with forecasts.LOG.open("a") as handle:  # another program that had not seen the first row yet
+        handle.write("2026-12-28T18:00:01-05:00,GOOG,2026-12-28,evening,100.0,100.0,-0.9,0.9,,False,0,2\n")
+    assert forecasts.read()["low"].tolist() == [-0.02]
+
+
+def test_scores_use_the_next_close_and_survive_a_split(client):
+    df = pd.DataFrame({"Date": pd.bdate_range(end="2026-12-29", periods=3), "Close": [100.0, 101.0, 95.0]})
+    forecasts.add([forecast(after="2026-12-25"), forecast(after="2026-12-28"), forecast(after="2026-12-29"),
+                   forecast(after="2026-12-28", kind="direction", low=None, high=None, chance_up=0.4)], at("2026-12-25 18:00"))
+    for history in (df, df.assign(Close=df["Close"] * 10)):  # prices restated after a split
+        card = forecasts.scorecard(lambda symbol: history, "GOOG")["kinds"]
+        assert card["evening"] == {"recorded": 3, "scored": 2, "hits": 1, "own": {"scored": 2, "hits": 1}}
+        assert (card["direction"]["hits"], card["direction"]["rises"]) == (1, 0)
+
+
+def test_empty_record_and_unknown_stock(client):
+    card = client.get("/api/forecasts?symbol=GOOG").json()
+    assert card["since"] is None and card["kinds"]["evening"]["scored"] == 0
+    forecasts.add([forecast("GONE")], at("2026-12-28 18:00"))
+    assert forecasts.scorecard(lambda symbol: None)["kinds"]["evening"]["scored"] == 0
+
+
 # ---------- safety ----------
 
-@pytest.mark.parametrize("path", ["/api/training/GOOG", "/api/training/stop", "/api/download/GOOG"])
+@pytest.mark.parametrize("path", ["/api/training/GOOG", "/api/training/stop", "/api/download/GOOG", "/api/forecasts"])
 def test_other_websites_cannot_start_work(client, path):
     assert client.post(path).status_code == 403
 

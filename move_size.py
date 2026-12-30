@@ -15,6 +15,14 @@ Tested once in 2025-2026 on companies not used to design each part:
 - The shared width raised report-day closes inside the band from 72% to 81% (75% in 2021-2024). It makes the 80%
   honest, not the forecast sharper: the error on those days did not change.
 - 79% of all closes landed inside the 80% band.
+
+Once a stock has moved overnight, morning_range() redraws the band around the new price. Tested once in 2025-2026
+on 20 more unused companies, with opening prices: 14% better than the evening band (an interval score, which
+rewards narrow bands that still hold), better on all 20, with 78.5% inside. After a night when most stocks
+jumped, it still held only about 7 times in 10.
+
+widening() is insurance, not a better forecast. It cost 0.1% to 0.2% in 2021-2026. In the crash of 2020 it
+raised closes inside from 46% to 60% in the evening, and from 63% to 76% in the morning.
 """
 
 from functools import lru_cache
@@ -33,6 +41,9 @@ TEST_SHARE = 0.2
 SPANS = (1, 5, 20, 60)
 MIN_REPORTS = 8  # two years of them; fewer say little about how this stock reacts
 REPORT_WIDTHS = Path(__file__).resolve().parent / "DATA" / "report_widths.csv"
+NORMAL_MISSES = 1 - COVERAGE
+MEMORY = 3  # days for a day of market-wide misses to count half as much
+WIDENING = 1.0
 SMALLEST = 1e-4  # a day with no trading range at all would have no logarithm
 
 
@@ -104,82 +115,138 @@ def shared_widths() -> pd.DataFrame | None:
     return pd.read_csv(REPORT_WIDTHS, parse_dates=["Date"]) if REPORT_WIDTHS.exists() else None
 
 
-def outside_range(df: pd.DataFrame, days: int) -> np.ndarray | None:
-    """Whether each of the last closes landed outside the band made the evening before, earnings aside."""
+def outside_range(df: pd.DataFrame, days: int) -> pd.Series | None:
+    """Whether each of the last closes landed outside the band made the evening before, by date.
+
+    Earnings and widening are left out, so this measures the market the same way every day.
+    """
     log_range, inputs = _log_ranges(df)
     X = inputs.to_numpy()
     next_range = log_range.shift(-1).to_numpy()
     next_move = df["Close"].pct_change().abs().shift(-1).to_numpy()
     known = np.flatnonzero(inputs.notna().all(axis=1))
     known = known[known < len(df) - 1]
-    if len(known) < MIN_ROWS + days:
+    days = min(days, len(known) - MIN_ROWS)
+    if days < 1:
         return None
-    misses = []
+    misses = {}
     for day in known[-days:]:
         past = known[known < day]
         band = _sizes(X, next_range, past, [day])[0] * _band(_sizes(X, next_range, past, past), next_move[past])
-        misses.append(next_move[day] > band)
-    return np.array(misses)
+        misses[df["Date"][day + 1]] = next_move[day] > band
+    return pd.Series(misses)
+
+
+def widening(shares: pd.Series | None, dates: pd.Series) -> np.ndarray:
+    """How much wider to make each evening's band, from the market's recent misses.
+
+    shares: by date, the share of 30 large companies that closed outside their bands (see market.py). When
+    many do, swings are growing faster than any one stock's own history shows. One means no change.
+    """
+    if shares is None or shares.empty:
+        return np.ones(len(dates))
+    recent = shares.sort_index().ewm(halflife=MEMORY).mean()
+    known = recent.reindex(pd.DatetimeIndex(dates), method="ffill", tolerance=pd.Timedelta(days=5))
+    return np.exp(WIDENING * (known.fillna(NORMAL_MISSES).to_numpy() - NORMAL_MISSES))
+
+
+class _Stock:
+    """One stock's inputs and outcomes. Row i is what was known at close i; "next" is the session after it."""
+
+    def __init__(self, df, reports=None, shared=None, shares=None):
+        close, following = df["Close"], df.shift(-1)
+        self.dates, self.close, self.shared = df["Date"], close.to_numpy(), shared
+        log_range, inputs = _log_ranges(df)
+        self.recent = close.pct_change().abs().rolling(20).mean().clip(lower=SMALLEST).to_numpy()
+        self.next_move = (following["Close"] / close - 1).abs().to_numpy()
+        self.next_range = log_range.shift(-1).to_numpy()
+        self.widen = widening(shares, df["Date"])
+
+        # From the open to the close, for the update once the opening price is known.
+        session = (df["High"] - df["Low"]) / df["Open"]
+        log = lambda x: np.log(x.clip(lower=SMALLEST))  # noqa: E731
+        self.sessions = np.column_stack([log(session.rolling(n).mean()) for n in SPANS])
+        self.next_session = log(session).shift(-1).to_numpy()
+        self.next_gap = (following["Open"] / close - 1).to_numpy()
+        self.next_after_open = (following["Close"] / following["Open"] - 1).to_numpy()
+
+        self.usable = np.flatnonzero(inputs.notna().all(axis=1) & ~np.isnan(self.recent))
+        self.known = self.usable[self.usable < len(df) - 1]  # the last day's outcome is still to come
+        if len(self.known) < MIN_ROWS:
+            raise ValueError("too little price history")
+        self.test = self.known[-int(len(self.known) * TEST_SHARE):]
+
+        self.due, self.upcoming, self.use_reports = np.zeros(len(df), dtype=bool), None, False
+        if reports is not None and len(reports):
+            self.due, later = _due(df["Date"], reports)
+            self.upcoming = later[0] if len(later) else None
+            self.use_reports = bool(self.due[self.known[self.known < self.test[0]]].sum() >= MIN_REPORTS)
+            if self.use_reports:
+                inputs = _with_reports(inputs, self.due)
+        self.X = inputs.to_numpy(dtype=float)
+
+    def evening(self, past, days):
+        """Bands around the last close, for past days (as fitted) and for the days asked about."""
+        fitted, sizes = _sizes(self.X, self.next_range, past, past), _sizes(self.X, self.next_range, past, days)
+        shared = None
+        if self.use_reports and self.shared is not None:
+            shared = self.shared.loc[self.shared["Date"] <= self.dates[days[0]], "Width"]
+        if shared is None or shared.empty:
+            width = _band(fitted, self.next_move[past])
+            return fitted * width, sizes * width
+        ordinary = ~self.due[past]
+        width = _band(fitted[ordinary], self.next_move[past][ordinary])
+        report = shared.iloc[-1]
+        return fitted * np.where(self.due[past], report, width), sizes * np.where(self.due[days], report, width)
+
+    def morning(self, past, days, gaps):
+        """Bands around the opening price, once it is known how far the stock moved overnight."""
+        before, after = self.evening(past, days)
+
+        def inputs(rows, gap, band):
+            jump = np.log(np.clip(np.abs(gap) / band, 0.02, None))  # against the move expected all day
+            return np.column_stack([self.X[rows], self.sessions[rows], jump])
+
+        model = LinearRegression().fit(inputs(past, self.next_gap[past], before), self.next_session[past])
+        fitted = np.exp(model.predict(inputs(past, self.next_gap[past], before)))
+        width = _band(fitted, np.abs(self.next_after_open[past]))
+        return np.exp(model.predict(inputs(days, gaps, after))) * width
+
+    def backtest(self, forecast):
+        """The forecast for every test day, refitted each quarter on the days before."""
+        parts = []
+        for start in range(0, len(self.test), REFIT_DAYS):
+            days = self.test[start:start + REFIT_DAYS]
+            parts.append(forecast(self.known[self.known < days[0]], days))
+        return np.concatenate(parts)
 
 
 def expected_range(
-    df: pd.DataFrame, reports: pd.DatetimeIndex | None = None, shared: pd.DataFrame | None = None
+    df: pd.DataFrame,
+    reports: pd.DatetimeIndex | None = None,
+    shared: pd.DataFrame | None = None,
+    shares: pd.Series | None = None,
 ) -> dict:
     """The band for the next close, and how such bands did on the newest 20% of days.
 
     reports: earnings times in New York, past and expected. Leave out when unknown.
     shared: how wide a report-day band must be, worked out from many companies because one has too few reports
     to say. Everything else is this stock's own.
+    shares: the market's recent misses, which widen or narrow every band a little. See widening().
     """
-    close = df["Close"]
-    move = close.pct_change().abs()
-    log_range, inputs = _log_ranges(df)
-    recent = move.rolling(20).mean().clip(lower=SMALLEST)
-    usable = np.flatnonzero(inputs.notna().all(axis=1) & recent.notna())
-    known = usable[usable < len(df) - 1]  # the last day's outcome is still to come
-    if len(known) < MIN_ROWS:
-        raise ValueError("too little price history")
+    stock = _Stock(df, reports, shared, shares)
+    test, known = stock.test, stock.known
+    bands = stock.backtest(lambda past, days: stock.evening(past, days)[1]) * stock.widen[test]
+    simple = stock.backtest(lambda past, days: stock.recent[days] * _band(stock.recent[past], stock.next_move[past]))
+    moves = stock.next_move[test]
 
-    test = known[-int(len(known) * TEST_SHARE):]
-    report_due = np.zeros(len(df), dtype=bool)  # between this close and the next
-    use_reports, upcoming = False, None
-    if reports is not None and len(reports):
-        report_due, later = _due(df["Date"], reports)
-        upcoming = later[0] if len(later) else None
-        use_reports = report_due[known[known < test[0]]].sum() >= MIN_REPORTS
-        if use_reports:
-            inputs = _with_reports(inputs, report_due)
-
-    X = inputs.to_numpy(dtype=float)
-    next_range, next_move = log_range.shift(-1).to_numpy(), move.shift(-1).to_numpy()
-
-    def forecast(past, days):
-        fitted, sizes = _sizes(X, next_range, past, past), _sizes(X, next_range, past, days)
-        width = _band(fitted, next_move[past])
-        if not use_reports or shared is None:
-            return sizes * width
-        known_then = shared.loc[shared["Date"] <= df["Date"][days[0]], "Width"]
-        if known_then.empty:
-            return sizes * width
-        ordinary = ~report_due[past]
-        width = _band(fitted[ordinary], next_move[past][ordinary])
-        return sizes * np.where(report_due[days], known_then.iloc[-1], width)
-
-    bands, simple = [], []
-    for start in range(0, len(test), REFIT_DAYS):
-        days = test[start:start + REFIT_DAYS]
-        past = known[known < days[0]]
-        bands.append(forecast(past, days))
-        simple.append(recent.to_numpy()[days] * _band(recent.to_numpy()[past], next_move[past]))
-    bands, simple = np.concatenate(bands), np.concatenate(simple)
-    moves = next_move[test]
-
-    last = float(close.iloc[-1])
-    band = float(forecast(known, usable[-1:])[0])
+    today = stock.usable[-1:]
+    last = float(stock.close[-1])
+    band = float(stock.evening(known, today)[1][0] * stock.widen[-1])
     dates = df["Date"].dt.strftime("%Y-%m-%d").to_numpy()
-    base = close.to_numpy()[test]
+    base = stock.close[test]
     simple_loss = _loss(moves, simple)
-    inside, on_report = moves <= bands, report_due[test]
+    inside, on_report, upcoming = moves <= bands, stock.due[test], stock.upcoming
     return {
         "after": dates[-1],
         "coverage": COVERAGE,
@@ -187,6 +254,7 @@ def expected_range(
         "low": last * (1 - band),
         "high": last * (1 + band),
         "usual": float(np.median(bands[-252:])),
+        "widened": round(float(stock.widen[-1]) - 1, 4),
         "test": {
             "days": len(test),
             "from": dates[test[0] + 1],
@@ -195,8 +263,8 @@ def expected_range(
             "gain": float(1 - _loss(moves, bands) / simple_loss) if simple_loss else 0.0,
         },
         "earnings": {
-            "used": bool(use_reports),
-            "due": bool(report_due[-1]),
+            "used": stock.use_reports,
+            "due": bool(stock.due[-1]),
             "next": None if upcoming is None else f"{upcoming:%Y-%m-%d}",
             "when": None if upcoming is None else "after the close" if upcoming.hour >= 16
             else "before the open" if upcoming.hour < 9 else "during the day",
@@ -207,4 +275,31 @@ def expected_range(
         "history": [
             [d, round(float(c * (1 - b)), 4), round(float(c * (1 + b)), 4)] for d, c, b in zip(dates[test + 1], base, bands)
         ],
+    }
+
+
+def morning_range(
+    df: pd.DataFrame,
+    gap: float,
+    price: float,
+    reports: pd.DatetimeIndex | None = None,
+    shared: pd.DataFrame | None = None,
+    shares: pd.Series | None = None,
+) -> dict:
+    """The band for today's close, redrawn around a price from this morning.
+
+    gap: that price against the last close, as a share, on the same side of any stock split.
+    """
+    stock = _Stock(df, reports, shared, shares)
+    test, known, today = stock.test, stock.known, stock.usable[-1:]
+    bands = stock.backtest(lambda past, days: stock.morning(past, days, stock.next_gap[days])) * stock.widen[test]
+    band = float(stock.morning(known, today, np.array([gap]))[0] * stock.widen[-1])
+    return {
+        "after": f"{df['Date'].iloc[-1]:%Y-%m-%d}",
+        "price": price,
+        "gap": gap,
+        "move": band,
+        "low": price * (1 - band),
+        "high": price * (1 + band),
+        "test": {"days": len(test), "inside": float((np.abs(stock.next_after_open[test]) <= bands).mean())},
     }

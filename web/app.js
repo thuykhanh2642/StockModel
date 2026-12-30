@@ -1,5 +1,6 @@
 import {
-  createChart, callTicks, inView, barIndex, longDate, overlayStyles, signed, toBars, TOOLS, INKS, INDICATORS, COMPARE_COLORS, COLOR,
+  createChart, callTicks, chartStyles, compareColor, inView, barIndex, longDate, overlayStyles, setChartTheme, shade, signed, toBars,
+  TOOLS, INKS, INDICATORS, COLOR, COMPARE_LIMIT,
 } from './chart-kit.js';
 import { renderModel } from './model-panel.js';
 import { latestScan, loadMovers, moverIn, renderConnections, renderScanSettings, showMover } from './movers.js';
@@ -63,10 +64,24 @@ let current = null; // { symbol, name, close, change, last_date, bars }
 let bars = [];
 let model = null;
 let range = null; // where the next close should land
+let live = null; // the same, redrawn around this morning's price
+let scores = null; // how recorded forecasts have done
 let market = null; // whether ranges can be trusted at all today
 let compared = []; // [{ symbol, rows }]
 let loadId = 0;
 let wanted = null; // the stock last asked for, which may still be loading
+
+/* ---------- theme ---------- */
+
+const theme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+function labelTheme() {
+  const next = `Switch to the ${theme() === 'light' ? 'dark' : 'light'} theme`;
+  $('theme').title = next;
+  $('theme').setAttribute('aria-label', next);
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--rail').trim();
+}
+setChartTheme(theme());
+labelTheme();
 
 const chart = createChart($('chart'));
 let fitted = null; // the range button in force, until the reader zooms or pans
@@ -112,6 +127,8 @@ async function open(symbol) {
     current = data;
     model = null;
     range = null;
+    live = null;
+    scores = null;
     compared = compared.filter((c) => c.symbol !== symbol);
     document.title = `${symbol} ${data.close.toFixed(2)} | StockModel`;
     renderTickers();
@@ -122,7 +139,7 @@ async function open(symbol) {
     finishTool();
     showBars();
     if (tool) startTool(tool);
-    renderModel($('panel'), current, null, modelActions, range, market, latestScan());
+    renderModel($('panel'), current, null, modelActions, range, market, latestScan(), live, scores);
     loadRange(id);
   } catch (error) {
     if (id !== loadId) return;
@@ -136,10 +153,28 @@ async function open(symbol) {
 async function loadMarket() {
   try { market = await api('market'); } catch { market = { date: null }; }
   drawPanel();
+  if (current) await loadRange(loadId); // its width takes in the market's latest day
 }
 function drawPanel() {
-  if (current) renderModel($('panel'), current, model, modelActions, range, market, latestScan());
+  if (current) renderModel($('panel'), current, model, modelActions, range, market, latestScan(), live, scores);
 }
+// Before today's close, the range is redrawn around the premarket price, then the opening price.
+async function loadLive(id) {
+  const { symbol } = current;
+  const [morning, record] = await Promise.all([
+    api(`morning/${symbol}`).catch(() => null), api(`forecasts?symbol=${symbol}`).catch(() => null)]);
+  if (id !== loadId) return;
+  live = morning?.available && morning.after === range?.after ? morning : null;
+  scores = record;
+  drawPanel();
+  applyRange();
+}
+// Forecasts are written down before their outcome is known. The server refuses any that come too late.
+async function recordForecasts() {
+  try { await api('forecasts', 'POST'); } catch { /* the next look tries again */ }
+  if (current && range) await loadLive(loadId);
+}
+setInterval(() => { if (!document.hidden && !refreshing && current) recordForecasts(); }, 5 * 60e3);
 async function loadRange(id) {
   let result;
   try { result = await api(`range/${current.symbol}`); } catch { result = { exists: false }; }
@@ -147,6 +182,7 @@ async function loadRange(id) {
   range = result;
   drawPanel();
   applyRange();
+  await loadLive(id);
 }
 async function loadModel(id = loadId) {
   const { symbol } = current;
@@ -252,6 +288,7 @@ async function refreshPrices(only) {
   refreshing = null;
   if (current) renderQuote();
   renderFresh(failed, unchanged);
+  recordForecasts();
 }
 function renderFresh(failed = [], unchanged = []) {
   const newest = tickers.reduce((d, t) => (t.last_date > d ? t.last_date : d), '');
@@ -443,7 +480,8 @@ function applyRange() {
   chart.removeIndicator({ name: 'RANGE' });
   if (!range?.exists || view.interval !== 'day' || view.on.includes('-RANGE')) return;
   const past = new Map(range.history.map(([d, low, high]) => [Date.parse(`${d}T00:00:00Z`), [low, high]]));
-  const extendData = { low: range.low, high: range.high, past: view.on.includes('RANGE_PAST') ? (t) => past.get(t) : undefined };
+  const next = live ?? range;
+  const extendData = { low: next.low, high: next.high, today: !!live, past: view.on.includes('RANGE_PAST') ? (t) => past.get(t) : undefined };
   chart.createIndicator({ name: 'RANGE', paneId: MAIN, extendData }, true);
 }
 function applyCalls() {
@@ -497,17 +535,17 @@ function renderIndicators() {
 function applyCompare() {
   // The percent scale is measured from this bar, so compared stocks must be too.
   const anchor = bars[chart.getVisibleRange().from]?.timestamp ?? 0;
-  COMPARE_COLORS.forEach((_, n) => {
+  for (let n = 0; n < COMPARE_LIMIT; n++) {
     const name = `COMPARE${n}`, other = compared[n];
-    if (!other) return chart.removeIndicator({ name });
+    if (!other) { chart.removeIndicator({ name }); continue; }
     const closes = new Map(toBars(other.rows, view.interval).map((b) => [b.timestamp, b.close]));
     const extendData = { symbol: other.symbol, closeOn: (t) => closes.get(t), anchor };
     if (chart.getIndicators({ name }).length) chart.overrideIndicator({ name, paneId: MAIN, extendData });
     else chart.createIndicator({ name, paneId: MAIN, extendData }, true);
-  });
+  }
 }
 function renderCompare() {
-  const full = compared.length >= COMPARE_COLORS.length;
+  const full = compared.length >= COMPARE_LIMIT;
   $('compare').replaceChildren(
     el('h3', {}, `Compare ${current?.symbol ?? ''} with`),
     el('p', {}, 'Up to three saved stocks, all starting from the left edge of the view.'),
@@ -527,7 +565,7 @@ function renderCompare() {
             renderCompare();
             applyCompare();
           },
-        }), t.symbol, n >= 0 && el('i', { class: 'dot', style: `--c:${COMPARE_COLORS[n]}` })));
+        }), t.symbol, n >= 0 && el('i', { class: 'dot', style: `--c:${compareColor(n)}` })));
     }),
   );
 }
@@ -654,7 +692,7 @@ function renderEdit() {
   const spans = ['smBand', 'smBox', 'smMeasure'].includes(overlay.name);
   $('edit').replaceChildren(
     ...(overlay.name === 'smMeasure' || overlay.name === 'smRisk' ? [] : INKS.map(([name, color]) => el('button', {
-      class: 'swatch', style: `--c:${color}`, 'aria-label': name, title: name, 'aria-pressed': String((overlay.extendData?.color ?? INKS[0][1]) === color),
+      class: 'swatch', style: `--c:${shade(color)}`, 'aria-label': name, title: name, 'aria-pressed': String((overlay.extendData?.color ?? INKS[0][1]) === color),
       onclick: () => { store.write('ink', color); change({ extendData: { ...overlay.extendData, color }, styles: overlayStyles(color) }); },
     }))),
     ...(overlay.name === 'smNote' ? [el('button', { class: 'tb', onclick: () => editNote(overlay.id) }, 'Edit text')] : []),
@@ -805,6 +843,24 @@ document.addEventListener('keydown', (e) => {
   const hit = KEYS.find(([key]) => key === name);
   if (hit) { e.preventDefault(); hit[2](); }
 });
+
+$('theme').onclick = () => {
+  document.documentElement.dataset.theme = theme() === 'light' ? 'dark' : 'light';
+  store.write('theme', theme());
+  labelTheme();
+  // The chart paints its own colours, so everything on it is drawn again. The data, zoom and undo history stay.
+  finishTool();
+  setChartTheme(theme());
+  chart.setStyles(chartStyles());
+  setType(view.type);
+  if (!current) return;
+  applyIndicators();
+  applyRange();
+  applyCompare();
+  applyCalls();
+  drawAll(drawings[current.symbol] ?? []);
+  drawPanel();
+};
 
 /* ---------- start ---------- */
 

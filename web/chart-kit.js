@@ -1,15 +1,29 @@
 // Chart styling, drawing tools and custom indicators for KLineChart.
 const kc = window.klinecharts;
 
-export const COLOR = {
-  ground: '#fbfcfe', grid: '#e4ecf4', line: '#cfdcea', navy: '#12355b', ink: '#12263d', ink2: '#48607a',
-  rise: '#2f7fc1', fall: '#d9631a', steel: '#587592',
+// The chart paints its own colours. Everything reads COLOR when it draws, so a theme can change live.
+const THEMES = {
+  dark: {
+    ground: '#0f1b29', grid: '#1c2e41', line: '#294158', navy: '#cfe0f0', ink: '#e6eef6', ink2: '#a3b8cd',
+    rise: '#4796d8', fall: '#dd7a33', steel: '#8aa5c0', riseText: '#7dbdf2', fallText: '#f6a368', fallTag: '#dd7a33',
+    violet: '#9a7bf0', green: '#1fa58d', pink: '#e0567f', tag: '#2d5c8f', onTag: '#ffffff', onColor: '#0f1b29',
+  },
+  light: {
+    ground: '#fbfcfe', grid: '#e4ecf4', line: '#cfdcea', navy: '#12355b', ink: '#12263d', ink2: '#48607a',
+    rise: '#2f7fc1', fall: '#d9631a', steel: '#587592', riseText: '#1c5f97', fallText: '#9a3f07', fallTag: '#b8500f',
+    violet: '#8a4fd0', green: '#008a75', pink: '#c23a78', tag: '#12355b', onTag: '#ffffff', onColor: '#ffffff',
+  },
 };
+export const COLOR = { ...THEMES.dark };
 // Compared stocks: distinct from rise, fall and the moving averages.
-export const COMPARE_COLORS = ['#008a75', '#8a4fd0', '#c23a78'];
+export const compareColor = (n) => [COLOR.green, COLOR.violet, COLOR.pink][n];
+export const COMPARE_LIMIT = 3;
+// Drawings are saved with their daytime colour, which also names it. shade() gives today's version.
 export const INKS = [
-  ['Blue', '#2f7fc1'], ['Orange', '#d9631a'], ['Green', '#008a75'], ['Violet', '#8a4fd0'], ['Navy', '#12355b'],
+  ['Blue', '#2f7fc1', 'rise'], ['Orange', '#d9631a', 'fall'], ['Green', '#008a75', 'green'], ['Violet', '#8a4fd0', 'violet'], ['Ink', '#12355b', 'navy'],
 ];
+export const shade = (saved) => COLOR[INKS.find(([, hex]) => hex === saved)?.[2]] ?? saved;
+export function setChartTheme(name) { Object.assign(COLOR, THEMES[name]); }
 const FONT = '"Libre Franklin", "Segoe UI", sans-serif';
 const alpha = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, '0');
 
@@ -22,12 +36,13 @@ export const signed = (n, digits = 2) => `${n > 0 ? '+' : n < 0 ? '\u2212' : ''}
 
 /* ---------- look ---------- */
 
-const text = { family: FONT, size: 12, weight: 400, color: COLOR.ink2 };
-const legend = { ...text, marginLeft: 8, marginTop: 4, marginRight: 4, marginBottom: 2 };
-const tag = { ...text, color: '#ffffff', backgroundColor: COLOR.navy, borderColor: COLOR.navy, borderRadius: 3, paddingLeft: 6, paddingRight: 6, paddingTop: 4, paddingBottom: 4 };
-const rise = COLOR.rise, fall = COLOR.fall;
-
-const styles = {
+const lineColors = () => [COLOR.navy, COLOR.steel, COLOR.violet, COLOR.green];
+export function chartStyles() {
+  const text = { family: FONT, size: 12, weight: 400, color: COLOR.ink2 };
+  const legend = { ...text, marginLeft: 8, marginTop: 4, marginRight: 4, marginBottom: 2 };
+  const tag = { ...text, color: COLOR.onTag, backgroundColor: COLOR.tag, borderColor: COLOR.tag, borderRadius: 3, paddingLeft: 6, paddingRight: 6, paddingTop: 4, paddingBottom: 4 };
+  const { rise, fall } = COLOR;
+  return {
   grid: { horizontal: { color: COLOR.grid, style: 'solid' }, vertical: { show: false } },
   candle: {
     bar: {
@@ -37,7 +52,7 @@ const styles = {
     area: { lineSize: 2, lineColor: rise, smooth: false, value: 'close', backgroundColor: [{ offset: 0, color: alpha(rise, .14) }, { offset: 1, color: alpha(rise, .02) }], point: { show: false } },
     priceMark: {
       high: { color: COLOR.ink2, textFamily: FONT, textSize: 12 }, low: { color: COLOR.ink2, textFamily: FONT, textSize: 12 },
-      last: { upColor: rise, downColor: '#b8500f', noChangeColor: COLOR.steel, line: { style: 'dashed', dashedValue: [4, 4] }, text: { ...tag, backgroundColor: undefined, borderColor: undefined } },
+      last: { upColor: rise, downColor: COLOR.fallTag, noChangeColor: COLOR.steel, line: { style: 'dashed', dashedValue: [4, 4] }, text: { ...tag, color: COLOR.onColor, backgroundColor: undefined, borderColor: undefined } },
     },
     tooltip: {
       title: { show: false },
@@ -50,7 +65,7 @@ const styles = {
           return [
             { title: '', value: { text: longDate(c.timestamp), color: COLOR.ink } },
             v('Open', c.open.toFixed(2)), v('High', c.high.toFixed(2)), v('Low', c.low.toFixed(2)), v('Close', c.close.toFixed(2)),
-            { title: '', value: { text: `${signed(move)}%`, color: move < 0 ? '#a5460a' : '#1c5f97' } },
+            { title: '', value: { text: `${signed(move)}%`, color: move < 0 ? COLOR.fallText : COLOR.riseText } },
           ];
         },
       },
@@ -59,7 +74,7 @@ const styles = {
   indicator: {
     ohlc: { upColor: alpha(rise, .7), downColor: alpha(fall, .7), noChangeColor: COLOR.steel },
     bars: [{ upColor: alpha(rise, .55), downColor: alpha(fall, .55), noChangeColor: COLOR.steel }],
-    lines: [COLOR.navy, COLOR.steel, '#8a4fd0', '#008a75'].map((color) => ({ color, size: 2, style: 'solid', smooth: false, dashedValue: [2, 2] })),
+    lines: lineColors().map((color) => ({ color, size: 2, style: 'solid', smooth: false, dashedValue: [2, 2] })),
     circles: [{ upColor: rise, downColor: fall, noChangeColor: COLOR.steel }],
     lastValueMark: { show: false },
     tooltip: { title: { ...legend, color: COLOR.ink, weight: 600, showParams: true }, legend },
@@ -72,11 +87,12 @@ const styles = {
     vertical: { line: { color: COLOR.steel, style: 'dashed' }, text: tag },
   },
 };
+}
 
 export function createChart(element) {
   return kc.init(element, {
     timezone: 'UTC',
-    styles,
+    styles: chartStyles(),
     hotkey: { enabled: false },
     zoomAnchor: { main: 'cursor', xAxis: 'last_bar' },
     layout: { barSpaceLimit: { min: 0.1, max: 80 } },
@@ -113,17 +129,17 @@ export const TOOLS = [
   { id: 'smRisk', icon: 'risk', label: 'Risk and reward', hint: 'Click the entry price, then the stop, then the target' },
 ];
 
-const colorOf = (overlay) => overlay.extendData?.color ?? INKS[0][1];
-export const overlayStyles = (color) => ({
+const colorOf = (overlay) => shade(overlay.extendData?.color ?? INKS[0][1]);
+export const overlayStyles = (saved, color = shade(saved)) => ({
   line: { color, size: 2 },
   point: { color, borderColor: alpha(color, .25), activeColor: color, activeBorderColor: alpha(color, .3) },
-  text: { color: '#ffffff', backgroundColor: color, borderColor: color, family: FONT, size: 12 },
+  text: { color: COLOR.onColor, backgroundColor: color, borderColor: color, family: FONT, size: 12 },
   rect: { color: alpha(color, .15), borderColor: color },
 });
 const label = (x, y, value, color, more = {}) => ({
   type: 'text', ignoreEvent: true,
   attrs: { x, y, text: value, align: 'center', baseline: 'bottom', ...more },
-  styles: { color: '#ffffff', backgroundColor: color, borderColor: color, family: FONT, size: 12, borderRadius: 3, paddingLeft: 6, paddingRight: 6, paddingTop: 4, paddingBottom: 4 },
+  styles: { color: COLOR.onColor, backgroundColor: color, borderColor: color, family: FONT, size: 12, borderRadius: 3, paddingLeft: 6, paddingRight: 6, paddingTop: 4, paddingBottom: 4 },
 });
 const area = (x1, y1, x2, y2, color, fill = .14, stroke = true) => ({
   type: 'rect',
@@ -161,12 +177,12 @@ register('smBox', 2, ({ overlay, coordinates: c }) =>
 
 register('smMeasure', 2, ({ chart, overlay, coordinates: c }) => {
   if (c.length < 2) return [];
-  const [a, b] = overlay.points, diff = b.value - a.value, color = diff < 0 ? fall : rise;
+  const [a, b] = overlay.points, diff = b.value - a.value, color = diff < 0 ? COLOR.fall : COLOR.rise;
   const top = Math.min(c[0].y, c[1].y);
   return [
     area(c[0].x, c[0].y, c[1].x, c[1].y, color, .12),
     label((c[0].x + c[1].x) / 2, top > 40 ? top - 6 : Math.max(c[0].y, c[1].y) + 30,
-      `${signed(diff)}  (${signed(diff / a.value * 100)}%)  ${plural(barsBetween(chart, overlay.points), 'bar')}`, diff < 0 ? '#b8500f' : color),
+      `${signed(diff)}  (${signed(diff / a.value * 100)}%)  ${plural(barsBetween(chart, overlay.points), 'bar')}`, diff < 0 ? COLOR.fallTag : color),
   ];
 });
 
@@ -177,13 +193,13 @@ register('smRisk', 3, ({ overlay, coordinates: c, bounding }) => {
   const below = (y, up) => Math.min(bounding.height - 4, up ? y - 4 : y + 28);
   const risk = Math.abs(entry.value - stop.value);
   const pct = (v) => `${signed((v / entry.value - 1) * 100)}%`;
-  const figures = [area(x1, c[0].y, x2, c[1].y, fall, .16), label(mid, below(c[1].y, c[1].y < c[0].y), `Stop ${stop.value.toFixed(2)}  ${pct(stop.value)}`, '#b8500f')];
+  const figures = [area(x1, c[0].y, x2, c[1].y, COLOR.fall, .16), label(mid, below(c[1].y, c[1].y < c[0].y), `Stop ${stop.value.toFixed(2)}  ${pct(stop.value)}`, COLOR.fallTag)];
   if (c.length > 2) {
     const wrongSide = (target.value - entry.value) * (stop.value - entry.value) >= 0;
     const ratio = risk ? Math.abs(target.value - entry.value) / risk : 0;
     figures.push(
-      area(x1, c[0].y, x2, c[2].y, rise, .16),
-      label(mid, below(c[2].y, c[2].y < c[0].y), wrongSide ? 'Target is on the same side as the stop' : `Target ${target.value.toFixed(2)}  ${pct(target.value)}`, rise),
+      area(x1, c[0].y, x2, c[2].y, COLOR.rise, .16),
+      label(mid, below(c[2].y, c[2].y < c[0].y), wrongSide ? 'Target is on the same side as the stop' : `Target ${target.value.toFixed(2)}  ${pct(target.value)}`, COLOR.rise),
     );
     if (!wrongSide) figures.push(label(mid, c[0].y + 11, `Reward ${ratio.toFixed(2)} × risk`, COLOR.navy));
   }
@@ -229,7 +245,7 @@ kc.registerIndicator({
     for (let i = Math.max(0, from); i < Math.min(to, indicator.result.length); i++) {
       const { hit } = indicator.result[i];
       if (hit === undefined) continue;
-      ctx.fillStyle = hit ? rise : fall;
+      ctx.fillStyle = hit ? COLOR.rise : COLOR.fall;
       ctx.fillRect(xAxis.convertToPixel(i) - width / 2, hit ? top : top + row + 2, width, row);
     }
     return true;
@@ -253,7 +269,7 @@ kc.registerIndicator({
     const at = crosshair.paneId ? indicator.result[crosshair.dataIndex] : undefined;
     const e = indicator.extendData;
     const text = (low, high) => `${low.toFixed(2)} to ${high.toFixed(2)}`;
-    const [title, value] = at?.low !== undefined ? ['Expected that day ', text(at.low, at.high)] : ['Expected next day ', e ? text(e.low, e.high) : ''];
+    const [title, value] = at?.low !== undefined ? ['Expected that day ', text(at.low, at.high)] : [e?.today ? 'Expected at today\'s close ' : 'Expected next day ', e ? text(e.low, e.high) : ''];
     return { name: '', calcParamsText: '', features: [], legends: [{ title: { text: title, color: COLOR.ink2 }, value: { text: value, color: COLOR.ink } }] };
   },
   draw: ({ ctx, chart, indicator, xAxis, yAxis }) => {
@@ -291,9 +307,9 @@ kc.registerIndicator({
 });
 
 // Other stocks, rebased to the main stock at the left edge of the view.
-COMPARE_COLORS.forEach((color, n) => kc.registerIndicator({
+[0, 1, 2].forEach((n) => kc.registerIndicator({
   name: `COMPARE${n}`, series: 'price', precision: 2, calcParams: [],
-  figures: [{ key: 'v', title: '', type: 'line', styles: () => ({ color }) }],
+  figures: [{ key: 'v', title: '', type: 'line', styles: () => ({ color: compareColor(n) }) }],
   calc: (bars, { extendData }) => {
     if (!extendData) return bars.map(() => ({}));
     const { closeOn, anchor } = extendData;
@@ -309,7 +325,7 @@ COMPARE_COLORS.forEach((color, n) => kc.registerIndicator({
     const at = indicator.result[Math.min(crosshair.dataIndex ?? Infinity, chart.getVisibleRange().to - 1, indicator.result.length - 1)];
     return {
       name: '', calcParamsText: '', features: [],
-      legends: [{ title: { text: `${indicator.extendData?.symbol ?? ''} `, color }, value: { text: at?.pct === undefined ? 'no prices here' : `${signed(at.pct)}%`, color: COLOR.ink } }],
+      legends: [{ title: { text: `${indicator.extendData?.symbol ?? ''} `, color: compareColor(n) }, value: { text: at?.pct === undefined ? 'no prices here' : `${signed(at.pct)}%`, color: COLOR.ink } }],
     };
   },
 }));
@@ -336,12 +352,11 @@ const readout = (name, parts) => ({ indicator, crosshair }) => {
   const settings = indicator.calcParams.length ? ` (${indicator.calcParams.join(', ')})` : '';
   return {
     name: `${name}${settings}`, calcParamsText: '', features: [],
-    legends: (typeof parts === 'function' ? parts(indicator) : parts).map(([key, title, color = COLOR.ink2]) => ({
+    legends: parts(indicator, lineColors()).map(([key, title, color = COLOR.ink2]) => ({
       title: { text: title ? `${title} ` : '', color }, value: { text: Number.isFinite(at[key]) ? plain(at[key]) : 'n/a', color: COLOR.ink },
     })),
   };
 };
-const LINES = [COLOR.navy, COLOR.steel, '#8a4fd0', '#008a75'];
 const extra = (name, parts, more) => ({ precision: 2, createTooltipDataSource: readout(name, parts), ...more });
 
 export const INDICATORS = [
@@ -350,16 +365,16 @@ export const INDICATORS = [
   { id: 'BOLL', label: 'Bollinger bands', params: [20, 2], main: true, exact: true },
   { id: 'SAR', label: 'Parabolic SAR', main: true },
   { id: 'VOL', label: 'Volume', params: [20], height: 84,
-    extra: extra('Volume', (ind) => [['volume', ''], ...ind.calcParams.map((n, i) => [`ma${i + 1}`, `${n}-bar average`, LINES[i]])], { precision: 0 }) },
+    extra: extra('Volume', (ind, LINES) => [['volume', ''], ...ind.calcParams.map((n, i) => [`ma${i + 1}`, `${n}-bar average`, LINES[i]])], { precision: 0 }) },
   { id: 'RSI', label: 'RSI', params: [14], height: 92,
-    extra: extra('RSI', (ind) => ind.calcParams.map((n, i) => [`rsi${i + 1}`, ind.calcParams.length > 1 ? String(n) : '', LINES[i]])) },
+    extra: extra('RSI', (ind, LINES) => ind.calcParams.map((n, i) => [`rsi${i + 1}`, ind.calcParams.length > 1 ? String(n) : '', LINES[i]])) },
   { id: 'MACD', label: 'MACD', params: [12, 26, 9], height: 100, exact: true,
-    extra: extra('MACD', [['dif', 'Line', LINES[0]], ['dea', 'Signal', LINES[1]], ['macd', 'Histogram']]) },
+    extra: extra('MACD', (ind, LINES) => [['dif', 'Line', LINES[0]], ['dea', 'Signal', LINES[1]], ['macd', 'Histogram']]) },
   { id: 'KDJ', label: 'Stochastic (KDJ)', params: [9, 3, 3], height: 92, exact: true,
-    extra: extra('Stochastic', [['k', 'K', LINES[0]], ['d', 'D', LINES[1]], ['j', 'J', LINES[2]]]) },
-  { id: 'ATR', label: 'Average true range', params: [14], height: 84, exact: true, extra: extra('Average true range', [['atr', '']]) },
+    extra: extra('Stochastic', (ind, LINES) => [['k', 'K', LINES[0]], ['d', 'D', LINES[1]], ['j', 'J', LINES[2]]]) },
+  { id: 'ATR', label: 'Average true range', params: [14], height: 84, exact: true, extra: extra('Average true range', () => [['atr', '']]) },
   { id: 'OBV', label: 'On-balance volume', params: [30], height: 84, exact: true,
-    extra: extra('On-balance volume', [['obv', '', LINES[0]], ['maObv', 'Average', LINES[1]]], { precision: 0, shouldFormatBigNumber: true }) },
+    extra: extra('On-balance volume', (ind, LINES) => [['obv', '', LINES[0]], ['maObv', 'Average', LINES[1]]], { precision: 0, shouldFormatBigNumber: true }) },
 ];
 
 /* ---------- bars ---------- */

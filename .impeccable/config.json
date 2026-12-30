@@ -20,6 +20,15 @@
         ],
         "createdAt": "2026-12-30T04:10:51.937Z",
         "reason": "Claude decided: page is light (#fbfcfe); shadows are offset elevation on menus plus a solid unblurred selection ring on colour swatches"
+      },
+      {
+        "rule": "repeating-stripes-gradient",
+        "value": "*",
+        "files": [
+          "web/index.html"
+        ],
+        "createdAt": "2026-12-30T08:32:00.109Z",
+        "reason": "Claude decided: the hatch marks stale prices in the coverage bar, so they are not told apart by colour alone"
       }
     ]
   }

@@ -24,10 +24,12 @@ ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)  # the existing modules use paths relative to the project
 
 import earnings  # noqa: E402
+import forecasts  # noqa: E402
 import market  # noqa: E402
+import morning  # noqa: E402
 import movers  # noqa: E402
 import retrivingStock  # noqa: E402
-from move_size import expected_range, shared_widths  # noqa: E402
+from move_size import expected_range, morning_range, shared_widths  # noqa: E402
 from model_utils import (  # noqa: E402
     MIN_ROWS,
     MODEL_VERSION,
@@ -263,9 +265,98 @@ def price_range(symbol: str):
     if df is None:
         raise HTTPException(404, f"{symbol} has not been downloaded yet.")
     try:
-        return {"exists": True, **expected_range(df, earnings.read_reports(EARNINGS_DIR / f"{symbol}.csv"), shared_widths())}
+        return {"exists": True, **expected_range(df, *range_inputs(symbol))}
     except ValueError:
         return {"exists": False}
+
+
+def range_inputs(symbol: str) -> tuple:
+    """What the range uses beyond the stock's own prices."""
+    return earnings.read_reports(EARNINGS_DIR / f"{symbol}.csv"), shared_widths(), market.shares()
+
+
+@app.get("/api/morning/{symbol}")
+def morning_state(symbol: str):
+    """The range redrawn around this morning's price, while today's session is still to close."""
+    symbol = clean_symbol(symbol)
+    df = read_backup(symbol)
+    if df is None:
+        raise HTTPException(404, f"{symbol} has not been downloaded yet.")
+    if not morning.available():
+        return {"available": False, "reason": "closed"}
+    now = morning.now_in_new_york()
+    if morning.window(df["Date"].iloc[-1], now) is None:
+        return {"available": False, "reason": "closed"}
+    try:
+        reading = morning.read(symbol, df, morning.fetch([symbol])[symbol], now)
+        if not reading["available"]:
+            return reading
+        return {**reading, **morning_range(df, reading["gap"], reading["price"], *range_inputs(symbol))}
+    except ValueError:
+        return {"available": False, "reason": "too little price history"}
+    except Exception as exc:
+        print(f"{symbol}: this morning's price could not be read: {type(exc).__name__}")
+        return {"available": False, "reason": "Yahoo could not be reached."}
+
+
+# ---------- the record of forecasts ----------
+
+@app.get("/api/forecasts")
+def forecast_scores(symbol: str = ""):
+    return forecasts.scorecard(read_backup, clean_symbol(symbol) if symbol else None)
+
+
+def record_forecasts() -> int:
+    """Write down today's forecasts for every saved stock, if they can still be called forecasts."""
+    if not morning.available():
+        return 0
+    now, rows, histories = morning.now_in_new_york(), [], {}
+    for symbol in local_symbols():
+        df = read_backup(symbol)
+        if df is None or df["Date"].iloc[-1] != retrivingStock.latest_session():
+            continue
+        histories[symbol] = df
+        close, after = float(df["Close"].iloc[-1]), f"{df['Date'].iloc[-1]:%Y-%m-%d}"
+        if not forecasts.in_time("evening", after, now):
+            continue
+        try:
+            rows.append(forecasts.evening_row(symbol, close, expected_range(df, *range_inputs(symbol))))
+        except ValueError:
+            pass  # too little history
+        metadata = load_training_metadata(symbol)
+        if metadata and metadata.get("model_version") == MODEL_VERSION and (MODEL_DIR / f"{symbol}.pkl").exists():
+            try:
+                call = predict_latest(symbol, df, metadata["feature_columns"])
+                rows.append(forecasts.direction_row(symbol, close, after, call["chance_up"]))
+            except Exception as exc:
+                print(f"{symbol}: no direction to record: {type(exc).__name__}")
+    active = [s for s, df in histories.items() if morning.window(df["Date"].iloc[-1], now)]
+    if active:
+        try:
+            quotes = morning.fetch(active)
+        except Exception as exc:
+            print(f"This morning's prices could not be read: {type(exc).__name__}")
+            quotes = {}
+        for symbol in active:
+            df = histories[symbol]
+            reading = morning.read(symbol, df, quotes.get(symbol), now)
+            if reading["available"]:
+                try:
+                    forecast = morning_range(df, reading["gap"], reading["price"], *range_inputs(symbol))
+                except ValueError:
+                    continue
+                rows.append(forecasts.morning_row(symbol, float(df["Close"].iloc[-1]), reading, forecast))
+    return forecasts.add(rows, now)
+
+
+record_lock = threading.Lock()
+
+
+@app.post("/api/forecasts")
+def record(x_stockmodel: str | None = Header(default=None)):
+    require_local_page(x_stockmodel)
+    with record_lock:
+        return {"recorded": record_forecasts()}
 
 
 @app.get("/api/market")

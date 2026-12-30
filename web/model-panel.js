@@ -6,8 +6,8 @@ const pct = (n) => `${(n * 100).toFixed(1)}%`;
 const gain = (n) => `${signed(n * 100)}%`; // search scores: improvement over one constant guess
 let job = { status: 'idle' }, timer = null, target = null, rounds = '10';
 
-export function renderModel(panel, stock, model, actions, range, market, morning) {
-  target = { panel, stock, model, actions, range, market, morning };
+export function renderModel(panel, stock, model, actions, range, market, morning, live, scores) {
+  target = { panel, stock, model, actions, range, market, morning, live, scores };
   draw();
   if (!timer) poll();
 }
@@ -23,49 +23,78 @@ async function poll() {
 }
 
 function draw() {
-  const { panel, stock, model, range, market, morning } = target;
+  const { panel, stock, model, range, market, morning, live, scores } = target;
   if (!stock) return;
   const kept = [...panel.querySelectorAll('details[open]')].map((d) => d.dataset.id);
   panel.replaceChildren(
-    el('h2', {}, 'Expected range'), ...rangeSummary(stock, range, market, morning),
+    el('h2', {}, 'Expected range'), ...rangeSummary(stock, range, market, morning, live), trackRecord(stock, scores),
     el('h2', {}, 'Direction'), ...summary(stock, model), el('div', { class: 'train', id: 'train' }), ...details(stock, model));
   panel.querySelectorAll('details').forEach((d) => { if (kept.includes(d.dataset.id)) d.open = true; });
   drawTraining();
 }
 
-function rangeSummary(stock, r, market, morning) {
+const band = (r) => `${r.low.toFixed(2)} to ${r.high.toFixed(2)}`;
+const day = (d) => longDate(Date.parse(d));
+
+function rangeSummary(stock, r, market, scan, live) {
   if (!r) return [el('p', { class: 'quiet' }, 'Working out the range')];
   if (!r.exists) return [el('p', { class: 'quiet' }, `${stock.symbol} needs about two years of prices for this.`)];
-  const ratio = r.move / r.usual, t = r.test, e = r.earnings;
-  const mood = ratio > 1.15 ? `wider than its usual ±${pct(r.usual)}` : ratio < 0.87 ? `narrower than its usual ±${pct(r.usual)}` : 'about usual for it';
-  const out = [el('p', { class: 'call' }, `${r.low.toFixed(2)} to ${r.high.toFixed(2)} at the next close after ${longDate(Date.parse(r.after))}`)];
-  // The market reading only speaks for ranges made on the same evening.
+  const t = (live ?? r).test, e = r.earnings, warnings = [];
+  // The evening market reading only speaks for ranges made on the same evening; a scan, for the session after it.
   const m = market?.date === r.after ? market : null;
-  // A scan made after this range, before the close it describes.
-  const shock = morning?.date > r.after && morning.market?.warning;
-  if (shock) out.push(el('p', { class: 'warn' }, `${morning.market.line} In testing only about 4 in 10 closes held on days like this, so don't count on this range.`));
-  if (m?.alarm) {
-    // 36 alarm days in testing: 62% inside, against 80%. See market.py.
-    out.push(el('p', { class: 'warn' }, `Unusual market: ${pct(m.share)} of closes across ${m.companies} large stocks broke out of their ranges over the last ${m.days} days, when about 20% is normal. On days like this only about 6 in 10 held in testing, so don't count on this range.`));
-  }
+  const shock = scan?.date > r.after && scan.market?.warning;
+  // Shares held in testing: see move_size.py and market.py.
+  if (shock) warnings.push(`${scan.market.line} ${live ? 'Even updated ranges held only about 7 times in 10 on mornings like this in testing.' : "In testing only about 4 in 10 closes held on days like this, so don't count on this range."}`);
+  if (m?.alarm) warnings.push(`Unusual market: ${pct(m.share)} of closes across ${m.companies} large stocks broke out of their ranges over the last ${m.days} days, when about 20% is normal. Ranges held about 7 times in 10 on days like this in testing.`);
   if (e.due) {
-    // 469 of 615 report days across 50 stocks in testing: see move_size.py.
+    warnings.push(live ? "Earnings came out since the last close, or are due before today's. Updated ranges held 76% of the time on such days in testing."
+      : e.used ? 'Earnings are due before this close, so the range is wider and less certain. In testing, ranges like this held 76% of the time.'
+        : 'Earnings are due before this close, and there are too few past reports to allow for them. Expect a bigger move than this.');
+  }
+  const chance = warnings.length ? '' : 'An 80% chance of landing inside. ';
+  const out = [el('p', { class: 'call' }, live ? `${band(live)} at today's close` : `${band(r)} at the next close after ${day(r.after)}`)];
+  out.push(...warnings.map((w) => el('p', { class: 'warn' }, w)));
+  if (live) {
+    const at = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }).format(new Date(live.time));
     out.push(
-      el('p', { class: 'warn' }, e.used
-        ? 'Earnings are due before this close, so the range is wider and less certain. In testing, ranges like this held 76% of the time.'
-        : 'Earnings are due before this close, and there are too few past reports to allow for them. Expect a bigger move than this.'),
-      el('p', {}, `That is a move of up to ±${pct(r.move)}, ${mood}.`),
-    );
-  } else out.push(el('p', {}, `${m?.alarm || shock ? '' : 'An 80% chance of landing inside. '}That is a move of up to ±${pct(r.move)}, ${mood}.`));
+      el('p', {}, `${chance}Updated from the ${live.kind === 'open' ? 'opening price' : 'premarket price'} of ${live.price.toFixed(2)} at ${at} New York, ${signed(live.gap * 100, 1)}% from the last close. That is up to ±${pct(live.move)} from there.`),
+      live.split && el('p', {}, `${live.split[0].toUpperCase()}${live.split.slice(1)} today, so these prices are not comparable with the chart yet.`),
+      el('p', { class: 'quiet' }, `Last night's range was ${band(r)}.`),
+      el('p', {}, `${pct(t.inside)} of closes landed inside over ${t.days} test days, using opening prices.${live.kind === 'premarket' ? ' Premarket prices are thinner, so it updates again at the open.' : ''}`));
+  } else {
+    const ratio = r.move / r.usual;
+    const mood = ratio > 1.15 ? `wider than its usual ±${pct(r.usual)}` : ratio < 0.87 ? `narrower than its usual ±${pct(r.usual)}` : 'about usual for it';
+    out.push(
+      el('p', {}, `${chance}That is a move of up to ±${pct(r.move)}, ${mood}.`),
+      r.widened > 0.05 && el('p', {}, `It is ${pct(r.widened)} wider than this stock's own history suggests, because many stocks have been breaking their ranges.`),
+      el('p', {}, `${pct(t.inside)} of closes landed inside over ${t.days} test days. ${t.gain > 0.005
+        ? `The error was ${pct(t.gain)} lower than going by the last 20 days.` : 'Going by the last 20 days does about as well.'}`));
+  }
   out.push(
-    el('p', {}, `${pct(t.inside)} of closes landed inside over ${t.days} test days. ${t.gain > 0.005
-      ? `The error was ${pct(t.gain)} lower than going by the last 20 days.` : 'Going by the last 20 days does about as well.'}`),
-    e.next && el('p', {}, `Next earnings: ${longDate(Date.parse(e.next))}, ${e.when}. This is Yahoo's date and can change.`),
-    m && !m.alarm && el('p', { class: 'quiet' }, `Market check: ${pct(m.share)} of closes across ${m.companies} large stocks broke their ranges over the last ${m.days} days. About 20% is normal, and 40% sets off a warning. It can't see a sudden shock coming.`),
+    e.next && !(live && e.due) && el('p', {}, `Next earnings: ${day(e.next)}, ${e.when}. This is Yahoo's date and can change.`),
+    m && !m.alarm && !live && el('p', { class: 'quiet' }, `Market check: ${pct(m.share)} of closes across ${m.companies} large stocks broke their ranges over the last ${m.days} days. About 20% is normal, and 40% sets off a warning. It can't see a sudden shock coming.`),
     market && !market.date && el('p', { class: 'quiet' }, 'The market could not be checked for unusual days.'),
     el('p', { class: 'quiet' }, e.used ? 'Other news can still break the range.' : `It has no earnings history for ${stock.symbol}, so a report or other news can break it.`),
   );
   return out.filter(Boolean);
+}
+
+// Forecasts written down before their outcome was known: the one test nobody can tune to.
+function trackRecord(stock, s) {
+  const kinds = s?.kinds, total = kinds ? Object.values(kinds).reduce((n, k) => n + k.recorded, 0) : 0;
+  const box = el('details', { 'data-id': 'record' }, el('summary', {}, 'Real track record'));
+  if (!total) { box.append(el('p', { class: 'quiet' }, 'No forecasts recorded yet. From now on, each one is written down before its outcome is known, then scored.')); return box; }
+  const share = (k) => (k.scored ? `${k.hits} of ${k.scored}` : k.recorded ? `${k.recorded} waiting` : 'None yet');
+  const row = (label, k) => el('tr', {}, el('th', { scope: 'row' }, label), el('td', {}, share(k)), el('td', {}, k.scored ? pct(k.hits / k.scored) : ''));
+  const most = Math.max(...Object.values(kinds).map((k) => k.scored));
+  box.append(
+    el('table', {},
+      el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'All stocks'), el('th', { scope: 'col' }, 'Right'), el('th', { scope: 'col' }, 'Share'))),
+      el('tbody', {}, row('Evening range', kinds.evening), row('Premarket update', kinds.premarket), row('Update at the open', kinds.open), row('Direction', kinds.direction))),
+    kinds.evening.own?.scored ? el('p', {}, `${stock.symbol} alone: ${share(kinds.evening.own)} evening ranges held.`) : '',
+    kinds.direction.scored ? el('p', {}, `Always saying "up" would have been right ${kinds.direction.rises} times out of ${kinds.direction.scored}.`) : '',
+    el('p', { class: 'quiet' }, `Recorded since ${day(s.since)}. Ranges should hold about 80% of the time.${most < s.enough ? ` Too few to judge yet: wait for at least ${s.enough}, over many different days.` : ' Stocks move together, so a few unusual days can still swing this.'}`));
+  return box;
 }
 
 function summary(stock, model) {
