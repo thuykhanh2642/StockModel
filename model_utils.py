@@ -34,7 +34,12 @@ def build_supervised_dataset(df: pd.DataFrame) -> pd.DataFrame:
     return dataset
 
 
+class IncompleteDay(ValueError):
+    """The latest day lacks an indicator, for example RSI after 15 equal closes, so there is nothing to predict from."""
+
+
 def build_latest_feature_row(df: pd.DataFrame) -> pd.DataFrame:
+    """The features of the last day in df, and never those of an earlier one."""
     if df is None or df.empty:
         raise ValueError("Input dataframe is empty.")
 
@@ -47,6 +52,9 @@ def build_latest_feature_row(df: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("Not enough history to compute features.")
 
     latest_index = features.index[-1]
+    if latest_index != working_df.index[-1]:
+        last, asked = (f"{working_df.loc[i, 'Date']:%Y-%m-%d}" for i in (latest_index, working_df.index[-1]))
+        raise IncompleteDay(f"some indicators are unavailable for {asked}, the last complete day is {last}")
     latest_row = features.iloc[[-1]].copy()
     latest_row["Date"] = working_df.loc[latest_index, "Date"]
     latest_row["Close"] = working_df.loc[latest_index, "Close"]

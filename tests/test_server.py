@@ -743,6 +743,66 @@ def test_a_forecast_carries_the_time_it_was_finished(client, monkeypatch):
     assert set(forecasts.read()["made_at"]) == {"2026-12-29T18:01:00-05:00"}
 
 
+def still(closes, end="2026-12-29"):
+    """Prices whose last `closes` closes are equal, so with 15 the last 14 moves are all zero and RSI has no value."""
+    df = prices("2023-01-03", end)
+    df.loc[df.index[-closes:], ["Open", "High", "Low", "Close", "Adj Close"]] = 100.0
+    return df
+
+
+@pytest.fixture
+def evening_run(client, monkeypatch):
+    """Records GOOG's and AMD's forecasts on the evening of 29 December. Returns the notes it made."""
+    joblib.dump(joblib.load("saved_models/GOOG.pkl"), "saved_models/AMD.pkl")
+    Path("saved_models/AMD_metadata.json").write_text(Path("saved_models/GOOG_metadata.json").read_text())
+    prices("2023-01-03", "2026-12-29", seed=3).to_csv("Backup/AMD.csv", index=False)
+    monkeypatch.setattr(morning, "available", lambda: True)
+    monkeypatch.setattr(morning, "now_in_new_york", lambda: at("2026-12-29 18:00"))
+
+    def run(goog):
+        goog.to_csv("Backup/GOOG.csv", index=False)
+        notes = []
+        server.record_forecasts(notes.append)
+        return [n for n in notes if n.startswith("GOOG")]
+
+    return run
+
+
+def recorded():
+    return {(r.symbol, r.kind) for r in forecasts.read().itertuples()}
+
+
+def test_fourteen_equal_closes_still_get_a_direction_call(client, evening_run):
+    assert evening_run(still(14)) == []
+    assert ("GOOG", "direction") in recorded()
+    assert client.get("/api/model/GOOG").json()["prediction"]["after"] == "2026-12-29"
+
+
+def test_a_day_without_every_indicator_gets_no_direction_call(client, evening_run):
+    note, = evening_run(still(15))
+    assert "2026-12-28" in note and "2026-12-29" in note  # the last day it could have used, and the day asked for
+    assert recorded() == {("GOOG", "evening"), ("AMD", "evening"), ("AMD", "direction")}
+    model = client.get("/api/model/GOOG").json()
+    assert model["prediction"] is None and "indicators are unavailable" in model["error"] and "Train" not in model["error"]
+    assert model["score"]["auc"] == 0.51  # past scores stay
+
+
+def test_direction_calls_return_once_the_price_moves(client):
+    df = still(16)
+    df.loc[df.index[-1], ["High", "Close", "Adj Close"]] = 100.5
+    df.to_csv("Backup/GOOG.csv", index=False)
+    assert client.get("/api/model/GOOG").json()["prediction"]["after"] == "2026-12-29"
+
+
+def test_a_call_for_another_day_is_never_recorded(client, evening_run, monkeypatch):
+    honest = server.predict_latest
+    wrong = {"GOOG": {"after": "2026-12-28", "up": True, "chance_up": 0.55, "importances": []}}
+    monkeypatch.setattr(server, "predict_latest", lambda symbol, *rest: wrong.get(symbol) or honest(symbol, *rest))
+    note, = evening_run(prices("2023-01-03", "2026-12-29"))
+    assert "2026-12-28" in note and "2026-12-29" in note
+    assert recorded() == {("GOOG", "evening"), ("AMD", "evening"), ("AMD", "direction")}
+
+
 def test_a_missing_day_leaves_the_forecast_unscored(client):
     days = ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28"]
     full = pd.DataFrame({"Date": pd.to_datetime(days), "Close": [100.0, 101.0, 110.0, 111.0]})

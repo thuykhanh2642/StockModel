@@ -13,6 +13,7 @@ import yfinance as yf
 from main import load_model
 from main_training import train_and_evaluate_model
 from model_utils import (
+    IncompleteDay,
     build_latest_feature_row,
     get_artifact_paths,
     get_feature_columns,
@@ -474,7 +475,11 @@ if execute_clicked:
         if model is None:
             st.error("No trained model found.")
         else:
-            latest_feature_row = build_latest_feature_row(price_df)
+            try:
+                latest_feature_row = build_latest_feature_row(price_df)
+            except IncompleteDay:
+                st.info("No direction forecast for this close. Some indicators are unavailable.")
+                st.stop()
             metadata = load_training_metadata(selected_stock)
             feature_columns = metadata.get("feature_columns") if metadata else None
             if not feature_columns:

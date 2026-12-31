@@ -34,6 +34,7 @@ from move_size import expected_range, morning_range, shared_widths  # noqa: E402
 from model_utils import (  # noqa: E402
     MIN_ROWS,
     MODEL_VERSION,
+    IncompleteDay,
     build_latest_feature_row,
     build_supervised_dataset,
     load_training_metadata,
@@ -333,7 +334,12 @@ def record_forecasts(note=lambda text: None) -> int:
         if metadata and metadata.get("model_version") == MODEL_VERSION and (MODEL_DIR / f"{symbol}.pkl").exists():
             try:
                 call = predict_latest(symbol, df, metadata["feature_columns"])
-                rows.append(forecasts.direction_row(symbol, close, after, call["chance_up"]))
+                if call["after"] == after:
+                    rows.append(forecasts.direction_row(symbol, close, after, call["chance_up"]))
+                else:  # scored later as a call for the wrong day
+                    note(f"{symbol}: no direction, the call was for {call['after']} and not for {after}")
+            except IncompleteDay as exc:
+                note(f"{symbol}: no direction, {exc}")
             except Exception as exc:
                 print(f"{symbol}: no direction to record: {type(exc).__name__}")
         else:
@@ -429,6 +435,8 @@ def model(symbol: str):
     }
     try:
         result["prediction"] = predict_latest(symbol, df, metadata["feature_columns"])
+    except IncompleteDay:  # training again would not help
+        result["error"] = "No direction forecast for this close. Some indicators are unavailable."
     except Exception as exc:
         print(f"{symbol}: the saved model could not be used: {exc}")
         result["error"] = "The saved model could not be opened. Train it again."
