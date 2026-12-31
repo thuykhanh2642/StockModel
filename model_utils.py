@@ -4,6 +4,7 @@ import os
 import pandas as pd
 
 from Features import calculate_features
+from retrivingStock import follows
 
 
 MODEL_DIR = "saved_models"
@@ -19,17 +20,15 @@ def build_supervised_dataset(df: pd.DataFrame) -> pd.DataFrame:
 
     working_df = df.copy()
     working_df["Date"] = pd.to_datetime(working_df["Date"], errors="coerce")
-    working_df = working_df.sort_values("Date").reset_index(drop=True)
+    working_df = working_df.dropna(subset=["Date"]).sort_values("Date").reset_index(drop=True)
+    # Found before any row is dropped for a missing feature: otherwise a later day would pass for the next one.
+    next_day = working_df[["Close", "Date"]].shift(-1).where(follows(working_df["Date"]))
 
-    features = calculate_features(working_df)
-    common_indices = features.index
-    aligned_df = working_df.loc[common_indices, ["Date", "Close"]].copy()
-
-    dataset = features.copy()
-    dataset["Date"] = aligned_df["Date"].values
-    dataset["Close"] = aligned_df["Close"].values
-    dataset["Next_Close"] = dataset["Close"].shift(-1)
-    dataset["Prediction_Date"] = dataset["Date"].shift(-1)
+    dataset = calculate_features(working_df)
+    dataset["Date"] = working_df["Date"]
+    dataset["Close"] = working_df["Close"]
+    dataset["Next_Close"] = next_day["Close"]
+    dataset["Prediction_Date"] = next_day["Date"]
     dataset = dataset.dropna(subset=["Date", "Close", "Next_Close", "Prediction_Date"]).reset_index(drop=True)
     dataset["Target"] = (dataset["Next_Close"] > dataset["Close"]).astype(int)
     return dataset

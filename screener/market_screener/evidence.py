@@ -124,7 +124,7 @@ def gather_evidence(
     parsed = []
     for raw in raw_items if isinstance(raw_items, list) else []:
         item = _parse(raw) if isinstance(raw, dict) else None
-        if item and cutoff <= item["published_at"] <= end + timedelta(minutes=5):
+        if item and cutoff <= item["published_at"] <= end:
             if item["url"] not in seen:
                 seen.add(item["url"])
                 parsed.append(item)

@@ -19,6 +19,10 @@ LAST = pd.Timestamp("2026-12-29")
 EVENING = pd.Timestamp("2026-12-29 18:00", tz=NY).to_pydatetime()
 
 
+def evening():
+    return EVENING
+
+
 def walk(seed, days=700, end=LAST):
     rng = np.random.default_rng(seed)
     dates = pd.bdate_range(end=end, periods=days)
@@ -94,17 +98,28 @@ def test_it_stays_silent_unless_sure():
 
 def test_first_call_stands_and_late_ones_are_refused(ready):
     stock = {"GOOG": saved(walk(50))}
-    assert beat_market.record(stock, EVENING) == 1
+    assert beat_market.record(stock, evening) == 1
     ready["chance"] = 0.3
-    assert beat_market.record(stock, EVENING) == 0
+    assert beat_market.record(stock, evening) == 0
     assert beat_market.read()["call"].tolist() == ["beat"]
     late = pd.Timestamp("2026-12-30 09:30", tz=NY).to_pydatetime()
-    assert beat_market.record({"NVDA": saved(walk(51))}, late) == 0
+    assert beat_market.record({"NVDA": saved(walk(51))}, lambda: late) == 0
+
+
+def test_a_call_carries_the_time_it_was_finished(ready):
+    def slow(start):
+        minutes = iter(range(100))
+        return lambda: (pd.Timestamp(start, tz=NY) + pd.Timedelta(minutes=next(minutes))).to_pydatetime()
+
+    stock = {"GOOG": saved(walk(50))}
+    assert beat_market.record(stock, slow("2026-12-30 09:29")) == 0  # begun before the open, finished after it
+    assert beat_market.record(stock, slow("2026-12-29 18:00")) == 1
+    assert beat_market.read()["made_at"].tolist() == ["2026-12-29T18:01:00-05:00"]
 
 
 def test_no_call_is_recorded_as_an_answer(ready):
     ready["chance"] = 0.51
-    beat_market.record({"GOOG": saved(walk(50))}, EVENING)
+    beat_market.record({"GOOG": saved(walk(50))}, evening)
     assert beat_market.read()["call"].tolist() == ["none"]
     state = beat_market.scorecard(lambda symbol: None, "GOOG")
     assert state["latest"]["call"] == "none" and (state["record"]["nights"], state["record"]["calls"]) == (1, 0)
@@ -112,17 +127,17 @@ def test_no_call_is_recorded_as_an_answer(ready):
 
 def test_every_skip_is_explained(ready, monkeypatch):
     notes = []
-    assert beat_market.record({"NEW": saved(walk(50, days=100))}, EVENING, notes.append) == 0
+    assert beat_market.record({"NEW": saved(walk(50, days=100))}, evening, notes.append) == 0
     monkeypatch.setattr(beat_market, "current_funds", lambda: funds(end="2026-12-28"))
-    assert beat_market.record({"GOOG": saved(walk(50))}, EVENING, notes.append) == 0
+    assert beat_market.record({"GOOG": saved(walk(50))}, evening, notes.append) == 0
 
     def offline():
         raise ConnectionError("offline")
 
     monkeypatch.setattr(beat_market, "current_funds", offline)
-    assert beat_market.record({"GOOG": saved(walk(50))}, EVENING, notes.append) == 0
+    assert beat_market.record({"GOOG": saved(walk(50))}, evening, notes.append) == 0
     (beat_market.MODEL_DIR / "beat_market.json").unlink()
-    assert beat_market.record({"GOOG": saved(walk(50))}, EVENING, notes.append) == 0
+    assert beat_market.record({"GOOG": saved(walk(50))}, evening, notes.append) == 0
     assert ["too little price history" in notes[0], "another day" in notes[1], "offline" in notes[2], "not trained" in notes[3]] == [True] * 4
 
 
@@ -141,6 +156,18 @@ def test_calls_are_scored_after_five_days_against_the_market(ready, monkeypatch)
     for scale in (1, 0.1):  # prices restated after a split
         record = beat_market.scorecard(lambda symbol: stock.assign(**{"Adj Close": stock["Close"] * scale}), "GOOG")["record"]
         assert (record["nights"], record["calls"], record["scored"], record["hits"], record["simple"]) == (3, 2, 1, 1, 0)
+
+
+def test_a_missing_market_day_leaves_a_call_unscored(ready, monkeypatch):
+    days = pd.to_datetime(["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22"])
+    row = {"made_at": "2026-12-14T18:00:00-05:00", "symbol": "GOOG", "after": "2026-12-14", "close": 100, "chance": 0.6,
+           "needed": 0.04, "call": "beat", "simple": "beat", "model_year": 2026, "version": 1}
+    beat_market.LOG.parent.mkdir()
+    pd.DataFrame([row])[beat_market.COLUMNS].to_csv(beat_market.LOG, index=False)
+    for kept, scored in ((days, 1), (days.delete(2), 0)):  # without the 16th, five rows ahead is six sessions ahead
+        monkeypatch.setattr(beat_market, "saved_funds", lambda: pd.DataFrame({"SPY": 100.0}, index=kept))
+        stock = pd.DataFrame({"Date": days, "Close": 100.0, "Adj Close": [100.0, 101, 102, 103, 104, 105, 106], "Volume": 1.0})
+        assert beat_market.scorecard(lambda symbol: stock, "GOOG")["record"]["scored"] == scored
 
 
 def test_page_state_without_a_model(tmp_path, monkeypatch):

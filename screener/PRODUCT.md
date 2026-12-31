@@ -24,7 +24,9 @@ Configurable universe, 5% minimum gap, 20 candidates, five-minute price freshnes
 
 ## Current Delivery
 
-The first packaging proof includes provider setup and user-triggered market-data diagnostics. Full-universe scanning, catalyst generation, Firecrawl requests, and scheduling are subsequent implementation milestones. Do not present them as available features.
+The screener is now part of StockModel. Its Movers page (`movers.py` and `web/` in the main folder) uses this code and is the main way in. The Streamlit app here still runs on its own, and in Docker on a NAS.
+
+Available: scans of about 5,900 stocks, news from Yahoo Finance and Firecrawl, write-ups by a local Ollama model, the morning market warning, a watchlist, and scheduled scans in Docker. Not available: write-ups by Claude or OpenAI models, and scheduled scans on the desktop. Do not present those as available features.
 
 ## Product Principles
 

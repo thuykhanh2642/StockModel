@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -24,6 +25,15 @@ SEARCH_URL = "https://api.firecrawl.dev/v2/search"
 CREDITS_URL = "https://api.firecrawl.dev/v2/team/credit-usage"
 CREDITS_PER_SEARCH = 2  # 2 credits per 10 results, rounded up; we ask for at most 10
 CACHE_SECONDS = 30 * 60
+AGO = re.compile(r"(\d{1,4}|an?) (minute|hour|day|week|month|year)s? ago", re.IGNORECASE)
+AGO_UNITS = {
+    "minute": timedelta(minutes=1),
+    "hour": timedelta(hours=1),
+    "day": timedelta(days=1),
+    "week": timedelta(weeks=1),
+    "month": timedelta(days=28),
+    "year": timedelta(days=365),
+}
 NAME_NOISE = re.compile(
     r"\s+(-\s+.*|common stock.*|class [a-z]\b.*|ordinary shares?.*|subordinate voting.*"
     r"|american depositary.*|units?\b.*|shares of beneficial.*)$",
@@ -154,6 +164,18 @@ class FirecrawlSearch:
         except (httpx.HTTPError, ValueError, AttributeError):
             return None
         return int(value) if isinstance(value, int | float) else None
+
+
+def out_by(item: dict, moment: datetime, searched_at: datetime) -> bool:
+    """Whether a web result was surely published by `moment`.
+
+    Results give only words such as "3 hours ago". Without them, one can be as new as the search.
+    """
+    ago = AGO.match(item["date_text"])
+    if not ago:
+        return searched_at <= moment
+    count = 1 if ago[1].lower() in ("a", "an") else int(ago[1])
+    return searched_at - count * AGO_UNITS[ago[2].lower()] <= moment
 
 
 def parse_search_items(raw: list[dict]) -> list[dict]:

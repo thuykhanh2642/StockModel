@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from retrivingStock import next_session
+from retrivingStock import follows, next_session
 
 LOG = Path(__file__).resolve().parent / "Forecasts" / "log.csv"
 COLUMNS = ["made_at", "symbol", "after", "kind", "close", "price", "low", "high", "chance_up", "due", "widened", "version"]
@@ -92,7 +92,8 @@ def scored(prices) -> pd.DataFrame:
         df = prices(symbol)
         if df is None:
             continue
-        move = (df["Close"].shift(-1) / df["Close"] - 1).set_axis(df["Date"].dt.strftime("%Y-%m-%d"))
+        move = (df["Close"].shift(-1) / df["Close"] - 1).where(follows(df["Date"]))
+        move.index = df["Date"].dt.strftime("%Y-%m-%d")
         parts.append(rows.assign(move=rows["after"].map(move)))
     if not parts:
         return log.head(0).assign(move=[], hit=[])

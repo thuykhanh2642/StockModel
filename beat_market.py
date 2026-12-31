@@ -18,6 +18,7 @@ import json
 import os
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -27,7 +28,7 @@ import pandas as pd
 import yfinance as yf
 
 import forecasts
-from retrivingStock import YAHOO, latest_session
+from retrivingStock import YAHOO, follows, latest_session
 
 ROOT = Path(__file__).resolve().parent
 MODEL_DIR = ROOT / "saved_models"
@@ -287,13 +288,16 @@ def read() -> pd.DataFrame:
     return log.drop_duplicates(["symbol", "after"], ignore_index=True)
 
 
-def record(histories: dict[str, pd.DataFrame], now: datetime, note=lambda text: None) -> int:
-    """Write down tonight's call for each stock, before the next open. A call already recorded stands."""
+def record(histories: dict[str, pd.DataFrame], clock: Callable[[], datetime], note=lambda text: None) -> int:
+    """Write down tonight's call for each stock, before the next open. A call already recorded stands.
+
+    clock() gives New York time. It is read again at the end, because the calls take a while to make.
+    """
     info = about()
     if info is None:
         note("No 5-day market calls: the model is not trained. Run python beat_market.py")
         return 0
-    seen = set(read()[["symbol", "after"]].itertuples(index=False, name=None))
+    now, seen = clock(), set(read()[["symbol", "after"]].itertuples(index=False, name=None))
     due = {}
     for symbol, df in histories.items():
         after = f"{df['Date'].iloc[-1]:%Y-%m-%d}"
@@ -323,14 +327,16 @@ def record(histories: dict[str, pd.DataFrame], now: datetime, note=lambda text: 
             continue
         chance = float(chances(models, latest[info["columns"]])[0])
         rows.append({
-            "made_at": now.isoformat(timespec="seconds"), "symbol": symbol, "after": after,
+            "symbol": symbol, "after": after,
             "close": float(df["Close"].iloc[-1]), "chance": round(chance, 4), "needed": round(info["needed"], 4),
             "call": decide(chance, info["needed"]), "simple": "beat" if latest["x5"].iloc[0] <= 0 else "lag",
             "model_year": info["year"], "version": VERSION,
         })
     with _lock:
         seen = set(read()[["symbol", "after"]].itertuples(index=False, name=None))
-        rows = [r for r in rows if (r["symbol"], r["after"]) not in seen]
+        now = clock()
+        rows = [{**r, "made_at": now.isoformat(timespec="seconds")} for r in rows
+                if (r["symbol"], r["after"]) not in seen and forecasts.in_time("evening", r["after"], now)]
         if rows:
             LOG.parent.mkdir(exist_ok=True)
             new = not LOG.exists()
@@ -349,12 +355,13 @@ def scorecard(prices, symbol: str) -> dict:
     scored = hits = simple = 0
     if funds is not None:
         market = funds[MARKET]
+        whole = follows(market.index.to_series(), DAYS)  # no market day is missing on the way
         for name, rows in calls.groupby("symbol"):
             df = prices(name)
             if df is None or "Adj Close" not in df:
                 continue
             close = df.set_index("Date")["Adj Close"].reindex(market.index)
-            ahead = (close.shift(-DAYS) / close - market.shift(-DAYS) / market).dropna()
+            ahead = (close.shift(-DAYS) / close - market.shift(-DAYS) / market).where(whole).dropna()
             ahead.index = ahead.index.strftime("%Y-%m-%d")
             rows = rows[rows["after"].isin(ahead.index)]
             won = np.where(rows["after"].map(ahead).astype(float) > 0, "beat", "lag")

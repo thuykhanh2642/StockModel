@@ -357,7 +357,8 @@ def record_forecasts(note=lambda text: None) -> int:
                 note(f"{symbol}: no updated range, too little price history")
                 continue
             rows.append(forecasts.morning_row(symbol, float(df["Close"].iloc[-1]), reading, forecast))
-    return forecasts.add(rows, now) + beat_market.record(histories, now, note)
+    # The clock is read again: a forecast counts from when it was finished, not from when the run began.
+    return forecasts.add(rows, morning.now_in_new_york()) + beat_market.record(histories, morning.now_in_new_york, note)
 
 
 @app.get("/api/beat-market/{symbol}")

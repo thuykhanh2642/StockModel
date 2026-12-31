@@ -34,6 +34,7 @@ from market_screener.websearch import (
     FirecrawlSearch,
     SearchError,
     SearchStatus,
+    out_by,
     parse_search_items,
 )
 
@@ -128,8 +129,8 @@ def collect_evidence(
 ) -> list[EvidenceSet]:
     """Each candidate's news as of its scan, in rank order, saved as soon as gathered.
 
-    Saved news is reused. News fetched again is held to the window ending at the
-    scan's price time, and a web search long after the scan is skipped.
+    Saved news is reused. All news is held to the window ending at the scan's price
+    time, and a web search long after the scan is skipped.
     """
     saved = saved or {}
     now = utcnow()
@@ -152,7 +153,12 @@ def collect_evidence(
         before = search.credits_used
         try:
             raw = search.search(row.symbol, row.name, settings.news_lookback_hours)
-            items, status = parse_search_items(raw), SearchStatus.SEARCHED
+            searched_at, status = utcnow(), SearchStatus.SEARCHED
+            items = [
+                item
+                for item in parse_search_items(raw)
+                if out_by(item, row.premarket_time, searched_at)
+            ]
         except SearchError as exc:
             items, status = [], exc.status
         updated = add_web_results(evidence, items, status.value)

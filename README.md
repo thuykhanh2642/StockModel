@@ -29,9 +29,11 @@ Then open http://127.0.0.1:8000. Prices update when the page opens. Scans need p
 
 Each file explains its method and how it was tested.
 
+**Can direction be predicted at all?** Not with anything tried so far. Sixteen tries used prices, sectors, interest rates, insider trades, analyst ratings and company financials to look 5 to 60 trading days ahead, and all of them missed pass marks set beforehand. The rules, code and results are in [`research/`](research/README.md).
+
 ### The real track record
 
-Every forecast is written to `Forecasts/log.csv` before its outcome is known, and never changed afterwards. The page scores them under **Real track record**. It records whenever the page is open. To keep the record complete without opening it, run this after the close, before the open and just after it (Windows Task Scheduler can do it):
+Every forecast is written to `Forecasts/log.csv` before its outcome is known, and never changed afterwards. It carries the time it was finished, and one finished after its deadline is refused. If a trading day is missing from the prices, the forecast for that day stays unscored. The page scores them under **Real track record**. It records whenever the page is open. To keep the record complete without opening it, run this after the close, before the open and just after it (Windows Task Scheduler can do it):
 
 ```sh
 python record_forecasts.py
@@ -53,6 +55,8 @@ The same run saves analysts' earnings and sales estimates to `Estimates/`, once 
 | `estimates.py` | Saves analysts' estimates every day, for a later test |
 | `Backup/`, `Earnings/`, `Forecasts/`, `saved_models/`, `ResultsCSV/` | Saved data, forecasts and models |
 | `screener/` | The premarket screener. The Movers page uses its code, and it still runs as its own app: see `screener/README.md` |
+| `research/` | The 16 direction tests: rules, code and results. The app does not use it |
+| `PRODUCT.md`, `DESIGN.md` | What the app is for, and how it should look |
 | `prototype.py` | The original dashboard: `streamlit run prototype.py` |
 
 Scans, the watchlist and scan settings are kept in `%LOCALAPPDATA%\MarketScreener`, outside this folder.

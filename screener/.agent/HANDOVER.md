@@ -1,5 +1,7 @@
 # Handover — portable Market Screener foundation
 
+> Historical: written while the first version was being built. For how things work today, see `README.md` here and in the main folder.
+
 ## User intent
 
 Build a portable, double-click Streamlit beta for Windows and macOS. Users can configure their own Claude/OpenAI API credentials or Ollama. The owner initially uses Qwen3.5 9B locally. Full project decisions and acceptance gates are in CONTINUITY.md.

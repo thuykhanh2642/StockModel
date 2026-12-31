@@ -147,6 +147,23 @@ def test_bad_symbols_are_refused(client, symbol):
 
 # ---------- updating ----------
 
+@pytest.mark.parametrize("trouble", ["a day is missing", "the price stood still"])
+def test_training_never_takes_a_later_day_for_the_next(trouble):
+    df = prices("2022-01-03", "2024-12-31")
+    if trouble == "a day is missing":
+        df = df.drop(400)
+    else:
+        df.loc[300:321, ["Open", "Close"]] = df.loc[300, "Close"]  # no moves for a month, so some features have no value
+    data = build_supervised_dataset(df)
+    after = dict(zip(df["Date"], df["Date"].shift(-1)))
+    close = dict(zip(df["Date"], df["Close"]))
+    assert len(data) > 600 and (data["Prediction_Date"] == data["Date"].map(after)).all()
+    assert (data["Next_Close"] == data["Prediction_Date"].map(close)).all()
+    assert ((data["Prediction_Date"] - data["Date"]).dt.days <= 4).all()  # a weekend and a holiday at most
+    if trouble == "a day is missing":
+        assert prices("2022-01-03", "2024-12-31")["Date"][399] not in set(data["Date"])
+
+
 def test_update_reaches_the_latest_close(client, yahoo):
     yahoo["df"] = prices("2016-01-04", "2026-12-29")
     row = client.post("/api/download/GOOG", headers=LOCAL).json()
@@ -708,6 +725,39 @@ def test_scores_use_the_next_close_and_survive_a_split(client):
         card = forecasts.scorecard(lambda symbol: history, "GOOG")["kinds"]
         assert card["evening"] == {"recorded": 3, "scored": 2, "hits": 1, "own": {"scored": 2, "hits": 1}}
         assert (card["direction"]["hits"], card["direction"]["rises"]) == (1, 0)
+
+
+def test_a_forecast_carries_the_time_it_was_finished(client, monkeypatch):
+    """Each look at the clock is a minute later: a run takes time, and the deadline can pass meanwhile."""
+    prices("2017-01-03", "2026-12-29").to_csv("Backup/GOOG.csv", index=False)
+    monkeypatch.setattr(morning, "available", lambda: True)
+    monkeypatch.setattr(morning, "fetch", lambda symbols: dict.fromkeys(symbols))
+
+    def run(start):
+        minutes = iter(range(100))
+        monkeypatch.setattr(morning, "now_in_new_york", lambda: at(start) + pd.Timedelta(minutes=next(minutes)))
+        return server.record_forecasts()
+
+    assert run("2026-12-30 09:29") == 0  # begun before the open, finished after it
+    assert run("2026-12-29 18:00") == 2
+    assert set(forecasts.read()["made_at"]) == {"2026-12-29T18:01:00-05:00"}
+
+
+def test_a_missing_day_leaves_the_forecast_unscored(client):
+    days = ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28"]
+    full = pd.DataFrame({"Date": pd.to_datetime(days), "Close": [100.0, 101.0, 110.0, 111.0]})
+    forecasts.add([forecast(after=day) for day in days[:3]], at("2026-12-22 18:00"))
+    done = forecasts.scored(lambda symbol: full.drop(1))  # no close for the 23rd
+    # The 24th's close is not the next one after the 22nd, but the 28th's is after the 24th: Christmas and a weekend.
+    assert done["after"].tolist() == ["2026-12-24"] and done["move"].round(4).tolist() == [0.0091]
+    assert len(forecasts.scored(lambda symbol: full)) == 3
+
+
+def test_a_one_off_market_closure_is_not_a_missing_day(client):
+    # US markets closed on 9 January 2025 for a day of mourning, so the close after the 8th is the 10th's.
+    history = pd.DataFrame({"Date": pd.to_datetime(["2025-01-08", "2025-01-10"]), "Close": [100.0, 101.0]})
+    forecasts.add([forecast(after="2025-01-08")], at("2025-01-08 18:00"))
+    assert forecasts.scored(lambda symbol: history)["hit"].tolist() == [True]
 
 
 def test_empty_record_and_unknown_stock(client):

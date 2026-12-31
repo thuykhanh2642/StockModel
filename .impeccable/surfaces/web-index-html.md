@@ -11,7 +11,7 @@ Mode: Operate. Audience: the owner, researching daily-bar stocks and judging the
 
 Must have (owner's words): search for a stock, select a stock, zoom in and out, highlight, and "all the tools that a trader might need". No order entry: the product has no broker.
 
-Constraints: data ends 29 Dec 2023, always show dates. Every model score sits beside "always up".
+Constraints: daily bars that end at the last close, so always show dates. Every model score sits beside "always up". The expected range leads; direction calls are labelled as experiments.
 
 ## Direction contract
 

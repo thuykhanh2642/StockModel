@@ -2,7 +2,9 @@
 
 A local premarket research workspace with a portable Streamlit dashboard.
 
-It scans about 5,900 US-listed stocks for premarket movers, then has a local Ollama model write up why each top mover may be moving, citing Yahoo Finance news or, when there is none, Firecrawl web search. Scans and write-ups are saved locally. Screening criteria are adjustable on the Scan page. Scheduling and Claude/OpenAI write-ups are not implemented yet. No simulated prices are displayed.
+**It is now part of StockModel.** The Movers page there uses this code, and it is the easiest way in: see the [main README](../README.md). This page covers running the screener as its own app.
+
+It scans about 5,900 US-listed stocks for premarket movers, then has a local Ollama model write up why each top mover may be moving, citing Yahoo Finance news or, when there is none, Firecrawl web search. Scans and write-ups are saved locally. Screening criteria are adjustable on the Scan page. Scheduled scans run only in Docker (see [Run it on a NAS](#run-it-on-a-nas)). Claude/OpenAI write-ups are not implemented yet. No simulated prices are displayed.
 
 ## Development
 
@@ -39,6 +41,8 @@ uv run --frozen python launch.py --scan --analyze --model qwen3.5-9b-lms:latest
 ```
 
 When a candidate has no Yahoo news, the research step searches recent news with Firecrawl if a Firecrawl key is saved in Connections (**Remember securely**). Each user needs their own free Firecrawl account. Searches cost about 2 credits each, are cached for 30 minutes, and stop at `web_search_max_credits` per scan (default 20). Without a key, such stocks are labelled "web search not set up"; a failed, capped or out-of-credits search is labelled research incomplete, never "no news".
+
+Only news that was out by the time of the scan's price is used. Web results give their age only roughly ("3 hours ago"), so one that may be newer than the price is left out.
 
 ### Morning market warning
 

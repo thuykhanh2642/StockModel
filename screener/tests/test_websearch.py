@@ -9,12 +9,13 @@ from market_screener.analysis import Outcome, analyze, build_prompt
 from market_screener.evidence import EvidenceSet, add_web_results
 from market_screener.pipeline import research_candidates
 from market_screener.settings import Settings
-from market_screener.storage import save_scan
+from market_screener.storage import save_scan, scan_candidates
 from market_screener.websearch import (
     FirecrawlSearch,
     SearchError,
     SearchStatus,
     company_query,
+    out_by,
     parse_search_items,
     time_filter,
 )
@@ -106,6 +107,40 @@ def test_parse_search_items():
     assert len(items) == 1
     assert items[0]["publisher"] == "wire.example" and items[0]["date_text"] == "3 hours ago"
     assert items[0]["published_at"] is None and items[0]["source"] == "Web search"
+
+
+@pytest.mark.parametrize(
+    "date, surely_out_after",
+    [
+        ("3 hours ago", -180),
+        ("1 hour ago", -60),
+        ("an hour ago", -60),
+        ("2 minutes ago", -2),
+        ("1 day ago", -24 * 60),
+        ("Just now", 0),  # could be as new as the search itself
+        ("", 0),
+    ],
+)
+def test_a_web_result_counts_only_once_it_was_surely_out(date, surely_out_after):
+    item = parse_search_items([{**NEWS_ITEM, "date": date}])[0]
+    moment = NOW + timedelta(minutes=surely_out_after)
+    assert out_by(item, moment, searched_at=NOW)
+    assert not out_by(item, moment - timedelta(seconds=1), searched_at=NOW)
+
+
+def test_web_results_from_after_the_price_are_left_out(tmp_path, monkeypatch):
+    dates = ["3 hours ago", "12 minutes ago", "9 minutes ago", ""]
+    items = [
+        {**NEWS_ITEM, "date": date, "url": f"https://wire.example/{n}"}
+        for n, date in enumerate(dates)
+    ]
+    result = scan_result(row("NONEWS", 12.0))  # priced a minute before NOW
+    scan_id = save_scan(result, tmp_path)
+    search, _ = searcher(tmp_path / "cache", ok(items))
+    monkeypatch.setattr(pipeline, "utcnow", lambda: NOW + timedelta(minutes=9))
+    research_candidates(scan_id, result, Settings(), None, tmp_path, news=news, search=search)
+    evidence = EvidenceSet.model_validate(scan_candidates(scan_id, tmp_path)[0]["evidence"])
+    assert [item.date_text for item in evidence.items] == ["3 hours ago", "12 minutes ago"]
 
 
 def test_web_results_continue_numbering_and_complete_research():

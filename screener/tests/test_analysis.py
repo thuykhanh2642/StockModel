@@ -81,6 +81,14 @@ def test_evidence_keeps_recent_unique_stories_newest_first():
     assert result.items[0].tickers == ["ACME"]
 
 
+def test_news_from_after_the_price_is_left_out():
+    raw = [story(f"{m} minutes before", m / 60) for m in (-4, -1, 0, 1)]
+    result = gather_evidence(
+        "ACME", 24, fetch=lambda s, c: raw, now=NOW + timedelta(hours=1), as_of=NOW
+    )
+    assert [item.title for item in result.items] == ["0 minutes before", "1 minutes before"]
+
+
 def test_failed_news_retrieval_is_not_empty_news():
     def fail(symbol, count):
         raise RuntimeError("token=secret")

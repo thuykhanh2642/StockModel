@@ -28,7 +28,10 @@ YAHOO = threading.Lock()
 
 
 class MarketHolidays(AbstractHolidayCalendar):
-    """Days the US stock market is closed. One-off closures are not known here."""
+    """Days the US stock market is closed.
+
+    Add one-off closures by hand. Until then, forecasts for the day before one stay unscored.
+    """
 
     rules = [
         Holiday("New Year's Day", month=1, day=1, observance=sunday_to_monday),
@@ -41,6 +44,8 @@ class MarketHolidays(AbstractHolidayCalendar):
         USLaborDay,
         USThanksgivingDay,
         Holiday("Christmas", month=12, day=25, observance=nearest_workday),
+        Holiday("Day of mourning for George H. W. Bush", year=2018, month=12, day=5),
+        Holiday("Day of mourning for Jimmy Carter", year=2025, month=1, day=9),
     ]
 
 
@@ -48,11 +53,26 @@ def is_session(day: pd.Timestamp) -> bool:
     return day.weekday() < 5 and MarketHolidays().holidays(day, day).empty
 
 
+def next_sessions(days, count: int = 1) -> pd.DatetimeIndex:
+    """The trading day that comes `count` sessions after each of these days."""
+    days = pd.DatetimeIndex(days)
+    if days.empty:
+        return days
+    first, last = days.min(), days.max() + pd.Timedelta(days=2 * count + 10)
+    sessions = pd.bdate_range(first, last).difference(MarketHolidays().holidays(first, last))
+    return sessions[sessions.searchsorted(days, side="right") + count - 1]
+
+
 def next_session(day: pd.Timestamp) -> pd.Timestamp:
-    day += pd.Timedelta(days=1)
-    while not is_session(day):
-        day += pd.Timedelta(days=1)
-    return day
+    return next_sessions([day])[0]
+
+
+def follows(dates: pd.Series, count: int = 1) -> pd.Series:
+    """Whether the row `count` places down is really that many trading days later.
+
+    When a day is missing from the data it is not, and the row must not pass for the next close.
+    """
+    return dates.shift(-count) <= pd.Series(next_sessions(dates, count), index=dates.index)
 
 
 def latest_session(now=None) -> pd.Timestamp:
