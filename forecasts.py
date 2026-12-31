@@ -16,12 +16,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from retrivingStock import follows, next_session
+from retrivingStock import close_times, follows, next_session
 
 LOG = Path(__file__).resolve().parent / "Forecasts" / "log.csv"
 COLUMNS = ["made_at", "symbol", "after", "kind", "close", "price", "low", "high", "chance_up", "due", "widened", "version"]
 VERSION = 2  # raise when a forecast's method changes, so records are not mixed
-DEADLINES = {"evening": clock(9, 30), "direction": clock(9, 30), "premarket": clock(9, 30), "open": clock(16, 0)}
+KINDS = ("evening", "direction", "premarket", "open")
+OPENS = clock(9, 30)
 ENOUGH = 60  # forecasts before a share inside means much
 _lock = threading.Lock()
 
@@ -37,8 +38,8 @@ def read() -> pd.DataFrame:
 def in_time(kind: str, after: str, now: datetime) -> bool:
     """Only a forecast made before the outcome could be known may be recorded."""
     session = next_session(pd.Timestamp(after))
-    deadline = datetime.combine(session.date(), DEADLINES[kind], tzinfo=now.tzinfo)
-    return now < deadline
+    ends = close_times([session])[0].time() if kind == "open" else OPENS  # that close, or the open before it
+    return now < datetime.combine(session.date(), ends, tzinfo=now.tzinfo)
 
 
 def add(rows: list[dict], now: datetime) -> int:
@@ -108,7 +109,7 @@ def scorecard(prices, symbol: str | None = None) -> dict:
     """How recorded forecasts did, by kind, for every stock and for one."""
     log, done = read(), scored(prices)
     card = {}
-    for kind in DEADLINES:
+    for kind in KINDS:
         rows, waiting = done[done["kind"] == kind], int((log["kind"] == kind).sum())
         entry = {"recorded": waiting, "scored": len(rows), "hits": int(rows["hit"].sum())}
         if kind == "direction" and len(rows):

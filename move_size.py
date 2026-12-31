@@ -33,7 +33,7 @@ import pandas as pd
 from sklearn.linear_model import LinearRegression
 
 from model_utils import MIN_ROWS
-from retrivingStock import next_session
+from retrivingStock import close_times, follows, next_session
 
 COVERAGE = 0.8
 REFIT_DAYS = 63
@@ -58,10 +58,10 @@ def _log_ranges(df: pd.DataFrame) -> tuple[pd.Series, pd.DataFrame]:
 def reaction_days(reports: pd.DatetimeIndex, sessions: pd.DatetimeIndex) -> np.ndarray:
     """The position of the first session whose close could react to each report.
 
-    A report at or after 16:00 New York time moves the next session, any other moves the same day.
+    A report at or after the close moves the next session, any other moves the same day.
     Reports later than the last session get len(sessions).
     """
-    late = reports.hour >= 16
+    late = reports >= close_times(reports)
     days = reports.normalize()
     return np.where(late, sessions.searchsorted(days, side="right"), sessions.searchsorted(days, side="left"))
 
@@ -95,12 +95,16 @@ def _with_reports(inputs: pd.DataFrame, due: np.ndarray) -> pd.DataFrame:
     return inputs.assign(report_due=due, just_reported=np.r_[False, due[:-1]])
 
 
+def _known(inputs: pd.DataFrame, dates: pd.Series) -> np.ndarray:
+    """The days with every input whose next close is on file: after a missing day, the next row is a later one."""
+    return np.flatnonzero(inputs.notna().all(axis=1) & follows(dates))
+
+
 def report_multiples(df: pd.DataFrame, reports: pd.DatetimeIndex) -> np.ndarray:
     """Every past report's move as a multiple of the range this stock's own regression gives that day."""
     log_range, inputs = _log_ranges(df)
     due, _ = _due(df["Date"], reports)
-    known = np.flatnonzero(inputs.notna().all(axis=1))
-    known = known[known < len(df) - 1]
+    known = _known(inputs, df["Date"])
     if len(known) < MIN_ROWS:
         return np.array([])
     X = _with_reports(inputs, due).to_numpy(dtype=float)
@@ -124,8 +128,7 @@ def outside_range(df: pd.DataFrame, days: int) -> pd.Series | None:
     X = inputs.to_numpy()
     next_range = log_range.shift(-1).to_numpy()
     next_move = df["Close"].pct_change().abs().shift(-1).to_numpy()
-    known = np.flatnonzero(inputs.notna().all(axis=1))
-    known = known[known < len(df) - 1]
+    known = _known(inputs, df["Date"])
     days = min(days, len(known) - MIN_ROWS)
     if days < 1:
         return None
@@ -171,7 +174,7 @@ class _Stock:
         self.next_after_open = (following["Close"] / following["Open"] - 1).to_numpy()
 
         self.usable = np.flatnonzero(inputs.notna().all(axis=1) & ~np.isnan(self.recent))
-        self.known = self.usable[self.usable < len(df) - 1]  # the last day's outcome is still to come
+        self.known = np.intersect1d(self.usable, _known(inputs, df["Date"]))  # the last day's outcome is still to come
         if len(self.known) < MIN_ROWS:
             raise ValueError("too little price history")
         self.test = self.known[-int(len(self.known) * TEST_SHARE):]
@@ -266,7 +269,7 @@ def expected_range(
             "used": stock.use_reports,
             "due": bool(stock.due[-1]),
             "next": None if upcoming is None else f"{upcoming:%Y-%m-%d}",
-            "when": None if upcoming is None else "after the close" if upcoming.hour >= 16
+            "when": None if upcoming is None else "after the close" if upcoming >= close_times([upcoming])[0]
             else "before the open" if upcoming.hour < 9 else "during the day",
             "tested": int(on_report.sum()),
             "inside": int(inside[on_report].sum()),

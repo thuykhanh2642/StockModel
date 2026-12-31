@@ -105,7 +105,7 @@ def needs_earnings(symbol: str) -> bool:
     if not path.exists():
         return True
     checked = pd.Timestamp(path.stat().st_mtime, unit="s", tz="UTC").tz_convert("America/New_York").tz_localize(None)
-    return checked < retrivingStock.latest_session() + pd.Timedelta(hours=16, minutes=15)
+    return checked < retrivingStock.close_times([retrivingStock.latest_session()])[0] + retrivingStock.SETTLES
 
 
 def summarize(symbol: str, df: pd.DataFrame) -> dict:

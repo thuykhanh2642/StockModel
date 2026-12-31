@@ -13,6 +13,7 @@ import beat_market  # noqa: E402
 import estimates  # noqa: E402
 import record_forecasts  # noqa: E402
 import server  # noqa: E402
+from retrivingStock import sessions  # noqa: E402
 
 NY = "America/New_York"
 LAST = pd.Timestamp("2026-12-29")
@@ -25,7 +26,7 @@ def evening():
 
 def walk(seed, days=700, end=LAST):
     rng = np.random.default_rng(seed)
-    dates = pd.bdate_range(end=end, periods=days)
+    dates = sessions(pd.Timestamp(end) - pd.Timedelta(days=2 * days), end)[-days:]
     return pd.DataFrame({"Close": 100 * np.exp(np.cumsum(rng.normal(0, 0.015, days))),
                          "Volume": rng.integers(1e6, 2e6, days).astype(float)}, index=dates)
 
@@ -142,7 +143,7 @@ def test_every_skip_is_explained(ready, monkeypatch):
 
 
 def test_calls_are_scored_after_five_days_against_the_market(ready, monkeypatch):
-    days = pd.bdate_range(end=LAST, periods=8)
+    days = sessions("2026-12-01", LAST)[-8:]
     market = pd.DataFrame({"SPY": [100, 100, 100, 100, 100, 102, 102, 102]}, index=days, dtype=float)
     monkeypatch.setattr(beat_market, "saved_funds", lambda: market)
     # Up 1% while the market is up 2%: it rose, but it lagged.

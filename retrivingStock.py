@@ -4,6 +4,7 @@ import os
 import threading
 import time
 
+import numpy as np
 import pandas as pd
 import yfinance as yf
 from pandas.tseries.holiday import (
@@ -25,6 +26,7 @@ PRICES = ["Open", "High", "Low", "Close"]
 COLUMNS = ["Date", *PRICES, "Adj Close", "Volume"]
 # yfinance collects downloads in shared variables, so two at once could mix up their prices.
 YAHOO = threading.Lock()
+SETTLES = pd.Timedelta(minutes=15)  # from the close until the closing price is final
 
 
 class MarketHolidays(AbstractHolidayCalendar):
@@ -44,6 +46,10 @@ class MarketHolidays(AbstractHolidayCalendar):
         USLaborDay,
         USThanksgivingDay,
         Holiday("Christmas", month=12, day=25, observance=nearest_workday),
+        Holiday("Day of mourning for Ronald Reagan", year=2004, month=6, day=11),
+        Holiday("Day of mourning for Gerald Ford", year=2007, month=1, day=2),
+        Holiday("Hurricane Sandy", year=2012, month=10, day=29),
+        Holiday("Hurricane Sandy, second day", year=2012, month=10, day=30),
         Holiday("Day of mourning for George H. W. Bush", year=2018, month=12, day=5),
         Holiday("Day of mourning for Jimmy Carter", year=2025, month=1, day=9),
     ]
@@ -53,14 +59,31 @@ def is_session(day: pd.Timestamp) -> bool:
     return day.weekday() < 5 and MarketHolidays().holidays(day, day).empty
 
 
+def sessions(first, last) -> pd.DatetimeIndex:
+    """Every trading day from first to last."""
+    return pd.bdate_range(first, last).difference(MarketHolidays().holidays(first, last))
+
+
+def close_times(days) -> pd.DatetimeIndex:
+    """When trading ends on each of these days, in New York.
+
+    16:00, but 13:00 on 3 July, on 24 December and on the day after Thanksgiving. That held for every year since 2004.
+    """
+    days = pd.DatetimeIndex(days).normalize()
+    eve = ((days.month == 7) & (days.day == 3)) | ((days.month == 12) & (days.day == 24))
+    # Thanksgiving is the fourth Thursday of November, so the Friday after it falls on the 23rd to the 29th.
+    friday = (days.month == 11) & (days.day_of_week == 4) & (days.day >= 23) & (days.day <= 29)
+    return days + pd.to_timedelta(np.where(eve | friday, 13, 16), unit="h")
+
+
 def next_sessions(days, count: int = 1) -> pd.DatetimeIndex:
     """The trading day that comes `count` sessions after each of these days."""
     days = pd.DatetimeIndex(days)
     if days.empty:
         return days
     first, last = days.min(), days.max() + pd.Timedelta(days=2 * count + 10)
-    sessions = pd.bdate_range(first, last).difference(MarketHolidays().holidays(first, last))
-    return sessions[sessions.searchsorted(days, side="right") + count - 1]
+    known = sessions(first, last)
+    return known[known.searchsorted(days, side="right") + count - 1]
 
 
 def next_session(day: pd.Timestamp) -> pd.Timestamp:
@@ -70,18 +93,19 @@ def next_session(day: pd.Timestamp) -> pd.Timestamp:
 def follows(dates: pd.Series, count: int = 1) -> pd.Series:
     """Whether the row `count` places down is really that many trading days later.
 
-    When a day is missing from the data it is not, and the row must not pass for the next close.
+    When a day is missing, repeated or not a trading day at all, the row must not pass for the next close.
     """
-    return dates.shift(-count) <= pd.Series(next_sessions(dates, count), index=dates.index)
+    day = pd.Timedelta(days=1)
+    real = pd.Series(next_sessions(dates - day), index=dates.index) == dates
+    return real & (dates.shift(-count) == pd.Series(next_sessions(dates, count), index=dates.index))
 
 
 def latest_session(now=None) -> pd.Timestamp:
     """The last trading day whose US closing price is final."""
     now = now or pd.Timestamp.now(tz="America/New_York")
-    day = now.normalize()
-    if now < day + pd.Timedelta(hours=16, minutes=15):
+    day = now.normalize().tz_localize(None)
+    if now.tz_localize(None) < close_times([day])[0] + SETTLES:
         day -= pd.Timedelta(days=1)
-    day = day.tz_localize(None)
     while not is_session(day):
         day -= pd.Timedelta(days=1)
     return day
@@ -99,7 +123,9 @@ def tidy(df: pd.DataFrame) -> pd.DataFrame:
     df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
     for column in df.columns.drop("Date"):
         df[column] = pd.to_numeric(df[column], errors="coerce").astype(float)
-    return df.dropna(subset=["Date", *PRICES]).sort_values("Date").reset_index(drop=True)
+    df = df.dropna(subset=["Date", *PRICES]).sort_values("Date").drop_duplicates()
+    # Two different prices for one day: nobody can say which is right, so the day counts as missing.
+    return df[~df["Date"].duplicated(keep=False)].reset_index(drop=True)
 
 
 def read_backup(path) -> pd.DataFrame | None:

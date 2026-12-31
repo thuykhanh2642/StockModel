@@ -28,7 +28,7 @@ import pandas as pd
 import yfinance as yf
 
 import forecasts
-from retrivingStock import YAHOO, follows, latest_session
+from retrivingStock import YAHOO, close_times, follows, latest_session
 
 ROOT = Path(__file__).resolve().parent
 MODEL_DIR = ROOT / "saved_models"
@@ -97,8 +97,8 @@ CORE = ["r250", "x250", "vol", "volr", "hi", "vm", "m250", "vix5"]  # without th
 def _last_report(days: pd.DatetimeIndex, reports: pd.DataFrame, reaction: pd.Series) -> dict:
     """The last report's surprise and the move it caused, fading to nothing over 63 sessions."""
     times = reports.index
-    # A report after 16:00 first shows in the next session's close.
-    at = days.searchsorted(times.normalize() + pd.to_timedelta((times.hour >= 16).astype(int), unit="D"))
+    # A report after the close first shows in the next session's close.
+    at = days.searchsorted(times.normalize() + pd.to_timedelta((times >= close_times(times)).astype(int), unit="D"))
     found = pd.Series(reports["Surprise"].clip(-50, 50).fillna(0).to_numpy() / 10, index=at)
     found = found[found.index < len(days)]
     found = found[~found.index.duplicated(keep="last")]
@@ -121,7 +121,8 @@ def fetch_prices(symbols: list[str], start: str) -> dict[str, pd.DataFrame]:
     end = f"{latest_session() + pd.Timedelta(days=1):%Y-%m-%d}"
     with YAHOO:
         raw = yf.download(symbols, start=start, end=end, auto_adjust=True, progress=False, group_by="ticker")
-    return {s: raw[s][["Close", "Volume"]].dropna(subset=["Close"]) for s in symbols if s in raw}
+    found = {s: raw[s][["Close", "Volume"]].dropna(subset=["Close"]) for s in symbols if s in raw}
+    return {s: df[~df.index.duplicated(keep=False)] for s, df in found.items()}  # a day given twice counts as missing
 
 
 def fetch_reports(symbol: str) -> pd.DataFrame:
@@ -194,7 +195,8 @@ def training_table() -> pd.DataFrame:
         sectors = dict(zip(COMPANIES, pool.map(_patiently(fetch_sector_fund), COMPANIES)))
     prices = fetch_prices([*COMPANIES, *FUNDS], FIRST_DATE)
     funds = combine_funds(prices)
-    market = funds[MARKET].shift(-DAYS) / funds[MARKET]
+    whole = follows(funds.index.to_series(), DAYS)  # no market day is missing on the way
+    market = (funds[MARKET].shift(-DAYS) / funds[MARKET]).where(whole)
     known = pd.Series(funds.index, index=funds.index).shift(-DAYS)
     parts = []
     for symbol in COMPANIES:

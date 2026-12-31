@@ -33,6 +33,7 @@ from move_size import (
     shared_widths,
     widening,
 )  # noqa: E402
+from retrivingStock import sessions  # noqa: E402
 from model_utils import (  # noqa: E402
     MODEL_VERSION,
     build_supervised_dataset,
@@ -47,7 +48,7 @@ TODAY = pd.Timestamp("2026-12-29")
 
 
 def prices(start, end, seed=0):
-    dates = pd.bdate_range(start, end)
+    dates = sessions(start, end)
     rng = np.random.default_rng(seed)
     close = 50 * np.exp(np.cumsum(rng.normal(0.0004, 0.015, len(dates))))
     open_ = close * (1 + rng.normal(0, 0.005, len(dates)))
@@ -724,8 +725,8 @@ def test_two_programs_recording_at_once_count_once(client):
 
 
 def test_scores_use_the_next_close_and_survive_a_split(client):
-    df = pd.DataFrame({"Date": pd.bdate_range(end="2026-12-29", periods=3), "Close": [100.0, 101.0, 95.0]})
-    forecasts.add([forecast(after="2026-12-25"), forecast(after="2026-12-28"), forecast(after="2026-12-29"),
+    df = pd.DataFrame({"Date": sessions("2026-12-24", "2026-12-29"), "Close": [100.0, 101.0, 95.0]})
+    forecasts.add([forecast(after="2026-12-24"), forecast(after="2026-12-28"), forecast(after="2026-12-29"),
                    forecast(after="2026-12-28", kind="direction", low=None, high=None, chance_up=0.4)], at("2026-12-25 18:00"))
     for history in (df, df.assign(Close=df["Close"] * 10)):  # prices restated after a split
         card = forecasts.scorecard(lambda symbol: history, "GOOG")["kinds"]

@@ -11,9 +11,9 @@ from datetime import time as clock
 import pandas as pd
 
 import movers  # puts the screener's code within reach
-from retrivingStock import next_session
+from retrivingStock import close_times, next_session
 
-OPENS, CLOSES, PREMARKET = clock(9, 30), clock(16, 0), clock(4, 0)
+OPENS, PREMARKET = clock(9, 30), clock(4, 0)
 FRESH_MINUTES = 30  # an older premarket price says little about now
 AGREE = 0.02  # how far Yahoo's last close may be from the one on file
 CACHE_SECONDS = 60
@@ -22,7 +22,8 @@ _quotes: dict[str, tuple[float, dict | None]] = {}
 
 def window(last: pd.Timestamp, now: datetime) -> str | None:
     """Whether today is the session after the last saved close, and which part of it this is."""
-    if pd.Timestamp(now.date()) != next_session(last) or not PREMARKET <= now.time() < CLOSES:
+    today = pd.Timestamp(now.date())
+    if today != next_session(last) or not PREMARKET <= now.time() < close_times([today])[0].time():
         return None
     return "premarket" if now.time() < OPENS else "open"
 
