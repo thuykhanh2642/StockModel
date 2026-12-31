@@ -1,9 +1,9 @@
-"""Update prices and record today's forecasts without opening the page.
+"""Update prices, record today's forecasts and save analysts' estimates without opening the page.
 
     python record_forecasts.py
 
 Windows runs it on weekdays through the scheduled task "StockModel forecasts". Extra or late runs are harmless:
-a forecast already recorded stands, and one made too late is refused.
+a forecast already recorded stands, one made too late is refused, and estimates are saved once a day.
 """
 
 import sys
@@ -16,7 +16,9 @@ KEEP = 1000  # lines, about a month of runs
 
 def main() -> None:
     import beat_market
+    import estimates
     import market
+    import morning
     import server
 
     print(f"Started {datetime.now():%Y-%m-%d %H:%M}")
@@ -33,6 +35,11 @@ def main() -> None:
         except Exception as exc:
             print(f"The 5-day model could not be retrained, so last year's stays: {type(exc).__name__}: {exc}")
     print(f"{server.record_forecasts(note=print)} forecasts recorded in {server.forecasts.LOG.parent}")
+    try:  # last, so it never delays a forecast that has a deadline
+        saved = estimates.record(estimates.everyone(server.local_symbols()), morning.now_in_new_york, note=print)
+        print(f"Analysts' estimates saved for {saved} more stocks")
+    except Exception as exc:
+        print(f"Analysts' estimates could not be saved: {type(exc).__name__}: {exc}")
 
 
 def open_log():

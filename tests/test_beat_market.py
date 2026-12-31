@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import beat_market  # noqa: E402
+import estimates  # noqa: E402
 import record_forecasts  # noqa: E402
 import server  # noqa: E402
 
@@ -155,6 +156,7 @@ def test_it_retrains_once_each_january(monkeypatch, capsys, latest, trained, tim
     monkeypatch.setattr(server, "local_symbols", lambda: [])
     monkeypatch.setattr(server.market, "state", lambda: None)
     monkeypatch.setattr(server, "record_forecasts", lambda note: 0)
+    monkeypatch.setattr(estimates, "record", lambda symbols, now, note: 0)
     monkeypatch.setattr(server.retrivingStock, "latest_session", lambda: pd.Timestamp(latest))
     monkeypatch.setattr(beat_market, "about", lambda: trained and {"year": trained})
     monkeypatch.setattr(beat_market, "train", lambda: runs.append(1) or {"year": 2027})

@@ -1,0 +1,119 @@
+"""Analysts' estimates, saved once a day because their history cannot be downloaded later.
+
+    python estimates.py      saves today's, for stocks not saved yet today
+
+Yahoo gives the estimates of today and of 7, 30, 60 and 90 days ago, and nothing older. No model uses these files
+yet. They are for testing whether rising or falling estimates say anything about a stock's next days, which needs
+about a year of them.
+
+Estimates/2026-12.csv holds December 2026, one row per stock, day and period:
+- period: 0q and +1q are the current and next quarter, 0y and +1y the current and next year
+- ends: the day that period ends. Once a company has reported, 0q becomes the next quarter, so compare estimates
+  only where "ends" is the same
+- made_at: New York time. A row says what was known then, not before
+- eps is the average estimate of profit per share, eps_7d what it was 7 days earlier, up_7d and down_7d how many
+  analysts raised or cut theirs in the last 7 days
+"""
+
+import csv
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+import yfinance as yf
+
+import beat_market
+
+FOLDER = Path(__file__).resolve().parent / "Estimates"
+PAUSE = 0.2  # seconds between stocks
+GIVE_UP = 10  # stocks in a row without an answer: Yahoo is refusing, so leave it alone until the next run
+
+# Kept unseen for one final test of a direction model. Collect their estimates, but do not study them before that.
+RESERVED = """ADI ADSK ALL AON APA AVY AZO BAX BBY BLK CAH CAG CTSH DOV DRI DTE EIX EOG EQR ES FAST GPC GWW HAS HBAN HRL
+INTU ISRG ITW JCI KEY KLAC KMB KR LEN LRCX LUV MAR MAS MCK MCO MDT MET MU NEM NOC NSC NTAP NUE OKE ORLY OXY PAYX PCAR PH
+PLD PNC PPG PRU PSA""".split()
+
+NUMBERS = {  # our column: where Yahoo keeps it
+    "eps": ("earningsEstimate", "avg"), "eps_low": ("earningsEstimate", "low"), "eps_high": ("earningsEstimate", "high"),
+    "eps_analysts": ("earningsEstimate", "numberOfAnalysts"), "eps_year_ago": ("earningsEstimate", "yearAgoEps"),
+    "eps_7d": ("epsTrend", "7daysAgo"), "eps_30d": ("epsTrend", "30daysAgo"), "eps_60d": ("epsTrend", "60daysAgo"),
+    "eps_90d": ("epsTrend", "90daysAgo"), "up_7d": ("epsRevisions", "upLast7days"), "up_30d": ("epsRevisions", "upLast30days"),
+    "down_7d": ("epsRevisions", "downLast7Days"), "down_30d": ("epsRevisions", "downLast30days"),
+    "revenue": ("revenueEstimate", "avg"), "revenue_low": ("revenueEstimate", "low"), "revenue_high": ("revenueEstimate", "high"),
+    "revenue_analysts": ("revenueEstimate", "numberOfAnalysts"), "revenue_year_ago": ("revenueEstimate", "yearAgoRevenue"),
+}
+COLUMNS = ["made_at", "date", "symbol", "period", "ends", *NUMBERS, "eps_currency", "revenue_currency", "basis"]
+
+
+def fetch(symbol: str) -> dict:
+    """Yahoo's answer for one stock, or {} when it has no estimates."""
+    # The library's public tables leave out the day each period ends, so this reads the answer behind them.
+    return yf.Ticker(symbol.replace(".", "-"))._analysis._fetch_earnings_trend()
+
+
+def rows(symbol: str, answer: dict, now: datetime) -> list[dict]:
+    found = []
+    for period in answer.get("trend", []):
+        numbers = {column: period.get(part, {}).get(name, {}).get("raw") for column, (part, name) in NUMBERS.items()}
+        if numbers["eps"] is None and numbers["revenue"] is None:
+            continue
+        found.append({
+            "made_at": now.isoformat(timespec="seconds"), "date": f"{now:%Y-%m-%d}", "symbol": symbol,
+            "period": period["period"], "ends": period.get("endDate"), **numbers,
+            "eps_currency": period.get("earningsEstimate", {}).get("earningsCurrency"),
+            "revenue_currency": period.get("revenueEstimate", {}).get("revenueCurrency"),
+            "basis": answer.get("defaultMethodology"),
+        })
+    return found
+
+
+def everyone(own: list[str]) -> list[str]:
+    """The stocks to save: those the 5-day model learned from, the reserved ones and the user's own."""
+    return list(dict.fromkeys([*beat_market.COMPANIES, *RESERVED, *own]))
+
+
+def record(symbols: list[str], clock: Callable[[], datetime], note=lambda text: None) -> int:
+    """Save today's estimates for every stock that has none yet today. Returns how many were saved.
+
+    clock() gives New York time, read as each answer comes in. note(text) is told about every stock that gave none,
+    and why.
+    """
+    now = clock()
+    path, day = FOLDER / f"{now:%Y-%m}.csv", f"{now:%Y-%m-%d}"
+    done = set()
+    if path.exists():
+        with path.open(encoding="utf-8", newline="") as handle:
+            done = {row["symbol"] for row in csv.DictReader(handle) if row["date"] == day}
+    waiting = [s for s in symbols if s not in done]
+    FOLDER.mkdir(exist_ok=True)
+    count = refused = 0
+    for i, symbol in enumerate(waiting):
+        if refused == GIVE_UP:
+            note(f"Yahoo gave no estimates {GIVE_UP} times in a row, so {len(waiting) - i} stocks wait for the next run")
+            break
+        try:
+            answer = fetch(symbol)
+            fresh, why = rows(symbol, answer, clock()), "Yahoo has none"
+        except Exception as exc:  # one stock must not stop the others
+            fresh, why = [], type(exc).__name__
+        if fresh:
+            new = not path.exists()
+            with path.open("a", encoding="utf-8", newline="") as handle:  # stock by stock, so a stopped run keeps its work
+                writer = csv.DictWriter(handle, COLUMNS)
+                if new:
+                    writer.writeheader()
+                writer.writerows(fresh)
+            count, refused = count + 1, 0
+        else:
+            note(f"{symbol}: no analysts' estimates, {why}")
+            refused += 1
+        time.sleep(PAUSE)
+    return count
+
+
+if __name__ == "__main__":
+    import morning
+    import server
+
+    print(f"Estimates saved for {record(everyone(server.local_symbols()), morning.now_in_new_york, print)} more stocks")

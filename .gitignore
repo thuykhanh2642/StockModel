@@ -1,3 +1,4 @@
 *.pyc
 Forecasts/runs.log
 saved_models/beat_market_funds.csv
+Estimates/

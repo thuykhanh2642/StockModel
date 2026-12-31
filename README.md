@@ -37,6 +37,8 @@ Every forecast is written to `Forecasts/log.csv` before its outcome is known, an
 python record_forecasts.py
 ```
 
+The same run saves analysts' earnings and sales estimates to `Estimates/`, once a day, for about 180 stocks. Yahoo keeps only 90 days of them, so a missed day is hard to get back. No model uses them yet: they are being collected to test later. The folder is not in git, so back it up yourself.
+
 ## Layout
 
 | Path | What it is |
@@ -48,6 +50,7 @@ python record_forecasts.py
 | `forecasts.py`, `record_forecasts.py` | The record of forecasts and how they did |
 | `Features.py`, `model_utils.py`, `main_training.py` | The direction model |
 | `beat_market.py` | The 5-day call against the market. `python beat_market.py` trains it; the scheduled recorder does so each January |
+| `estimates.py` | Saves analysts' estimates every day, for a later test |
 | `Backup/`, `Earnings/`, `Forecasts/`, `saved_models/`, `ResultsCSV/` | Saved data, forecasts and models |
 | `screener/` | The premarket screener. The Movers page uses its code, and it still runs as its own app: see `screener/README.md` |
 | `prototype.py` | The original dashboard: `streamlit run prototype.py` |
