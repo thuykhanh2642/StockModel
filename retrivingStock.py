@@ -3,6 +3,7 @@
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -19,6 +20,7 @@ from pandas.tseries.holiday import (
     nearest_workday,
     sunday_to_monday,
 )
+from yfinance.exceptions import YFTickerMissingError
 
 BACKUP_DIR = "Backup"
 FIRST_DATE = "2017-01-01"
@@ -27,6 +29,8 @@ COLUMNS = ["Date", *PRICES, "Adj Close", "Volume"]
 # yfinance collects downloads in shared variables, so two at once could mix up their prices.
 YAHOO = threading.Lock()
 SETTLES = pd.Timedelta(minutes=15)  # from the close until the closing price is final
+CHUNK = 200  # stocks in one bulk download
+WAITS = (0, 5, 30)  # seconds before each try of a bulk download
 
 
 class MarketHolidays(AbstractHolidayCalendar):
@@ -152,6 +156,49 @@ def download(stock, start, end) -> pd.DataFrame:
     if df.empty:
         raise ValueError("No finished trading days returned from yfinance")
     return df
+
+
+def says_none(symbol: str, options: dict) -> bool:
+    """Whether Yahoo answers that it has no prices for this stock. A request that fails is not such an answer."""
+    try:
+        return not len(yf.Ticker(symbol).history(**options))
+    except YFTickerMissingError as e:
+        return "status_code" not in str(e)  # yfinance words a server error the same way
+    except Exception:
+        return False
+
+
+def download_many(symbols: list[str], **options) -> tuple[dict[str, pd.DataFrame], list[str]]:
+    """Prices by symbol, and the stocks Yahoo gave no answer for.
+
+    A bulk download leaves out both the stocks without prices and those whose request failed. Asking for each missing one
+    alone tells them apart: the first kind is in neither result, the second is tried again. If that does not help, the
+    download ends there, and the stocks not asked for yet are returned as failed too.
+    """
+    options, found = {"auto_adjust": False, **options}, {}
+    for start in range(0, len(symbols), CHUNK):
+        asked = symbols[start : start + CHUNK]
+        for wait in WAITS:
+            time.sleep(wait)
+            with YAHOO:
+                table = yf.download(asked, progress=False, group_by="ticker", threads=8, **options)
+                for symbol in set(table.columns.get_level_values(0)) & set(asked) if table is not None and len(table) else ():
+                    df = table[symbol].dropna(subset=["Close"])
+                    if len(df):
+                        found[symbol] = df[~df.index.duplicated(keep=False)]
+                missing = [s for s in asked if s not in found]
+                hidden, yf.config.debug.hide_exceptions = yf.config.debug.hide_exceptions, False
+                try:
+                    with ThreadPoolExecutor(8) as pool:
+                        none = list(pool.map(lambda s: says_none(s, options), missing))
+                finally:
+                    yf.config.debug.hide_exceptions = hidden
+            asked = [s for s, nothing in zip(missing, none) if not nothing]
+            if not asked:
+                break
+        else:
+            return found, asked + symbols[start + CHUNK :]
+    return found, []
 
 
 def replaces(new: pd.DataFrame, saved: pd.DataFrame | None) -> bool:

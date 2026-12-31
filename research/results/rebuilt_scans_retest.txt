@@ -1,0 +1,12 @@
+rebuild.py 77b4d7d200272bac
+research/rules/9_rebuilt_scans.md 3caddf217be79cc5
+2026-12-31 08:30: 20 real, 20 rebuilt, 19 in both (95%) | only real: PURR | only rebuilt: WHLR
+2026-12-31 09:15: 20 real, 20 rebuilt, 20 in both (100%) | only real:  | only rebuilt: 
+
+in both, over all mornings: 98%
+price difference: half within 0.00%, 90% within 0.48%
+further, partly, reversed: real [65. 30.  5.] rebuilt [62.5 32.5  5. ] | middle move to the close: real -1.0%, rebuilt -1.8%
+mark 3 is printed only, on prices so far today: yes
+   yes 1. 75% of real movers found, at least 60% on every morning
+   yes 2. half of prices within 0.5%, 90% within 3%
+RESULT: GOOD ENOUGH

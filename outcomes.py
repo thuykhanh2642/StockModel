@@ -8,6 +8,9 @@ A mover counts once a day, at the last price a scan saw before the open. Every m
 before that day, so a stock split later on cannot spoil it. Prices come from Yahoo, only for days that are over, and a
 recorded one is never changed. The movers and their news stay in the screener's own history: delete a scan there and
 its movers leave this page too.
+
+A morning without a scan can be rebuilt from Yahoo's 5-minute prices (rebuild.py). Those movers are kept here, marked as
+rebuilt and without news. A real scan of the same morning always takes their place.
 """
 
 import sqlite3
@@ -18,7 +21,6 @@ from datetime import datetime
 from datetime import time as clock
 
 import pandas as pd
-import yfinance as yf
 from fastapi import APIRouter, Header, HTTPException
 
 import movers  # puts the screener's code within reach
@@ -64,6 +66,11 @@ def seen() -> list[dict]:
             }
     for key, item in found.items():
         item["news"], item["category"] = news.get(key, ("unknown", None))
+        item["rebuilt"] = False
+    real = movers.scanned_days(storage.recent_scans(limit=100_000))
+    for item in rebuilt():
+        if item["day"] not in real:
+            found[item["day"], item["symbol"]] = item
     return sorted(found.values(), key=lambda m: (m["day"], abs(m["gap"])), reverse=True)
 
 
@@ -79,7 +86,35 @@ def _db() -> closing:
     connection.execute(
         "CREATE TABLE IF NOT EXISTS outcomes (day TEXT, symbol TEXT, checked TEXT NOT NULL, problem TEXT, "
         "open REAL, high REAL, low REAL, close REAL, next REAL, week REAL, PRIMARY KEY (day, symbol))")
+    # A day is listed even when it had no movers, so it is not rebuilt again.
+    connection.execute("CREATE TABLE IF NOT EXISTS rebuilt_days (day TEXT PRIMARY KEY)")
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS rebuilt (day TEXT, symbol TEXT, name TEXT, at TEXT, price REAL, before REAL, "
+        "gap REAL, PRIMARY KEY (day, symbol))")
     return closing(connection)
+
+
+def rebuilt_days() -> set[str]:
+    with _db() as connection:
+        return {day for (day,) in map(tuple, connection.execute("SELECT day FROM rebuilt_days"))}
+
+
+def rebuilt() -> list[dict]:
+    with _db() as connection:
+        saved = [dict(r) for r in connection.execute("SELECT * FROM rebuilt")]
+    return [
+        {**r, "at": datetime.fromisoformat(r["at"]), "name": movers.company_name(r["symbol"], r["name"]), "scan_id": None,
+         "news": "rebuilt", "category": None, "rebuilt": True}
+        for r in saved]
+
+
+def save_rebuilt(day: str, found: list[dict]) -> None:
+    """Keep the movers of a rebuilt morning. The first version of a day stands."""
+    with _db() as connection, connection:
+        if connection.execute("INSERT OR IGNORE INTO rebuilt_days VALUES (?)", (day,)).rowcount:
+            connection.executemany(
+                "INSERT INTO rebuilt VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(day, m["symbol"], m["name"], m["at"].isoformat(), m["price"], m["before"], m["gap"]) for m in found])
 
 
 def recorded() -> dict[tuple[str, str], dict]:
@@ -110,19 +145,12 @@ def due(found: list[dict], known: dict, latest: pd.Timestamp) -> list[dict]:
     return waiting
 
 
-def fetch(symbols: list[str], start: pd.Timestamp, end: pd.Timestamp) -> dict[str, pd.DataFrame]:
-    """Daily prices and splits, end day included. A stock Yahoo does not know is left out."""
-    with retrivingStock.YAHOO:
-        table = yf.download(
-            symbols, start=f"{start:%Y-%m-%d}", end=f"{end + pd.Timedelta(days=1):%Y-%m-%d}",
-            auto_adjust=False, actions=True, progress=False, group_by="ticker")
-    found = {}
-    for symbol in symbols if table is not None and len(table) else []:
-        if symbol in table.columns.get_level_values(0):
-            df = table[symbol].dropna(subset=["Open", "High", "Low", "Close"])
-            if len(df):
-                found[symbol] = df[~df.index.duplicated(keep=False)]
-    return found
+def fetch(symbols: list[str], start: pd.Timestamp, end: pd.Timestamp) -> tuple[dict[str, pd.DataFrame], list[str]]:
+    """Daily prices and splits, end day included, and the stocks whose request failed. One Yahoo has nothing for is in neither."""
+    found, failed = retrivingStock.download_many(
+        symbols, start=f"{start:%Y-%m-%d}", end=f"{end + pd.Timedelta(days=1):%Y-%m-%d}", actions=True)
+    whole = {s: df.dropna(subset=["Open", "High", "Low", "Close"]) for s, df in found.items()}
+    return {s: df for s, df in whole.items() if len(df)}, failed
 
 
 def follow(mover: dict, df: pd.DataFrame | None, sessions: pd.DatetimeIndex) -> tuple[dict, str | None]:
@@ -153,12 +181,14 @@ def record() -> int:
         return 0
     sessions = calendar((m["day"] for m in found), latest)
     first = min(pd.Timestamp(m["day"]) for m in waiting) - pd.Timedelta(days=10)
-    prices = fetch([*sorted({m["symbol"] for m in waiting} - {CONTROL}), CONTROL], first, latest)
+    prices, failed = fetch([CONTROL, *sorted({m["symbol"] for m in waiting} - {CONTROL})], first, latest)
     if CONTROL not in prices:
         raise ConnectionError("Yahoo returned no prices")
     updated = 0
     with _db() as connection, connection:
         for mover in waiting:
+            if mover["symbol"] in failed:
+                continue  # nothing is known about it, so it is asked for again on the next run
             key = (mover["day"], mover["symbol"])
             moves, problem = follow(mover, prices.get(mover["symbol"]), sessions)
             old = known.get(key) or {}
@@ -186,7 +216,7 @@ def rows() -> list[dict]:
         if row and row["close"] is None and not problem and len(sessions[sessions > mover["day"]]) > GIVE_UP:
             problem = "No prices on Yahoo"
         shown.append({
-            **{k: mover[k] for k in ("day", "symbol", "name", "scan_id", "price", "news", "category")},
+            **{k: mover[k] for k in ("day", "symbol", "name", "scan_id", "price", "news", "category", "rebuilt")},
             "gap": round(mover["gap"], 4), "time": f"{mover['at']:%H:%M}", **moves,
             "ended": ending(mover["gap"], row.get("close")), "problem": problem,
         })
@@ -239,11 +269,19 @@ def page() -> dict:
     shown, found, scans = rows(), seen(), storage.recent_scans(limit=100_000)
     now, missed = movers.new_york_now(), movers.missed_days(scans)
     scanned = {d for d in movers.scanned_days(scans) if retrivingStock.is_session(pd.Timestamp(d))}
+    filled = rebuilt_days() & set(missed)
+
+    def part(chosen):
+        return {"groups": groups(chosen), "days": len({r["day"] for r in chosen if r["ended"]})}
+
     return {
-        "rows": shown, "groups": groups(shown), "enough": ENOUGH,
-        "days": len({r["day"] for r in shown if r["ended"]}),
+        "rows": shown, "enough": ENOUGH,
+        "everything": part(shown), "scans_only": part([r for r in shown if not r["rebuilt"]]),
         "due": bool(due(found, recorded(), retrivingStock.latest_session())),
-        "scanned": {"days": len(scanned), "of": len(scanned | set(missed)), "missed": missed},
+        "scanned": {
+            "days": len(scanned), "of": len(scanned | set(missed)), "rebuilt": sorted(filled),
+            "missed": [d for d in missed if d not in filled],
+        },
         "since": min(scanned, default=None), "today": f"{now:%Y-%m-%d}",
     }
 

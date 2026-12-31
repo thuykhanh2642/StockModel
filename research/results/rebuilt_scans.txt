@@ -1,0 +1,14 @@
+2026-12-02 06:28: 20 real, 20 rebuilt, 17 in both (85%) | only real: BIAF DFNS OKTA | only rebuilt: CRNC JEM VGAS
+2026-12-07 07:02: 20 real, 20 rebuilt, 13 in both (65%) | only real: GOVX ICCM LICN PFSA SILC SNTI VENU | only rebuilt: BIAF BTQ CYCU EHGO FCHL NTHI QNTM
+2026-12-10 09:15: 20 real, 20 rebuilt, 19 in both (95%) | only real: RCT | only rebuilt: LBGJ
+2026-12-17 08:30: 20 real, 20 rebuilt, 19 in both (95%) | only real: XPON | only rebuilt: OMSW
+2026-12-29 09:15: 18 real, 20 rebuilt, 18 in both (100%) | only real:  | only rebuilt: JEM XPEV
+2026-12-30 09:15: 20 real, 20 rebuilt, 19 in both (95%) | only real: SES | only rebuilt: OMSW
+
+in both, over all mornings: 89%
+price difference: half within 0.00%, 90% within 1.42%
+further, partly, reversed: real [47.9 36.8 15.4] rebuilt [46.7 36.7 16.7] | middle move to the close: real -4.4%, rebuilt -4.3%
+   yes 1. 75% of real movers found, at least 60% on every morning
+   yes 2. half of prices within 0.5%, 90% within 3%
+   yes 3. shares within 10 points, middle move within 2
+RESULT: GOOD ENOUGH

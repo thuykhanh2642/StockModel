@@ -56,18 +56,19 @@ def yahoo(client, monkeypatch):  # noqa: F811
     """A pretend Yahoo: prices by symbol, the last finished session, and what was asked for."""
 
     class Yahoo:
-        prices, asked = {}, []
+        prices, asked, failing = {}, [], set()
 
         def until(self, day):
             monkeypatch.setattr(retrivingStock, "latest_session", lambda now=None: pd.Timestamp(day))
 
     fake = Yahoo()
-    fake.prices, fake.asked = {"SPY": bars([600] * 30)}, []
+    fake.prices, fake.asked, fake.failing = {"SPY": bars([600] * 30)}, [], set()
 
     def fetch(symbols, start, end):
         assert "SPY" in symbols  # tells "Yahoo is down" from "Yahoo does not know this stock"
         fake.asked.append(sorted(set(symbols) - {"SPY"}))
-        return {s: fake.prices[s].loc[start:end] for s in symbols if s in fake.prices}
+        answered = set(symbols) - fake.failing
+        return {s: fake.prices[s].loc[start:end] for s in answered if s in fake.prices}, sorted(fake.failing & set(symbols))
 
     monkeypatch.setattr(outcomes, "fetch", fetch)
     fake.until("2026-12-31")
@@ -206,6 +207,34 @@ def test_a_stock_yahoo_lacks_is_tried_once_a_day_and_then_given_up(yahoo):
     assert gone["problem"] == "No prices on Yahoo"
 
 
+def test_a_failed_request_is_not_taken_for_missing_prices(yahoo):
+    """An old morning is asked about once. A failed request must not use that up."""
+    scan(mover("AAA", 10.0), mover("BUSY", 8.0))
+    yahoo.prices.update(AAA=bars([10, 11, 11, 11, 11, 11, 11]), BUSY=bars([10, 12, 12, 12, 12, 12, 12]))
+    yahoo.failing = {"BUSY"}
+    yahoo.until("2027-03-01")
+    assert outcomes.record() == 1
+    assert ("2026-12-21", "BUSY") not in outcomes.recorded()
+    yahoo.failing = set()
+    assert outcomes.record() == 1
+    assert yahoo.asked == [["AAA", "BUSY"], ["BUSY"]]
+    assert next(r for r in outcomes.rows() if r["symbol"] == "BUSY")["close"] is not None
+
+
+def test_a_failed_request_keeps_what_was_known(yahoo):
+    scan(mover("AAA", 10.0))
+    yahoo.prices["AAA"] = bars([10, 11, 11, 11, 11, 11, 11])
+    yahoo.until("2026-12-21")
+    outcomes.record()
+    before = outcomes.recorded()
+    yahoo.failing = {"AAA"}
+    yahoo.until("2026-12-22")
+    assert outcomes.record() == 0
+    assert outcomes.recorded() == before
+    yahoo.failing = set()
+    assert outcomes.record() == 1  # the same day, not only after the next close
+
+
 def test_an_old_scan_is_still_followed_up_the_first_time(yahoo):
     scan(mover("AAA", 10.0))
     yahoo.prices["AAA"] = bars([10, 11, 11, 11, 11, 11, 11])
@@ -280,15 +309,15 @@ def test_the_page_warns_only_when_the_latest_scan_was_missed(client, monkeypatch
 def test_the_page_can_read_and_update_outcomes(yahoo, client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(movers, "new_york_now", lambda: morning("2026-12-23", 12))
     empty = client.get("/api/outcomes").json()
-    assert empty["rows"] == [] and empty["due"] is False and empty["scanned"] == {"days": 0, "of": 0, "missed": []}
+    assert empty["rows"] == [] and empty["due"] is False and empty["scanned"] == {"days": 0, "of": 0, "missed": [], "rebuilt": []}
     scan(mover("AAA", 10.0))
     yahoo.prices["AAA"] = bars([10, 12.1, 9.9])
     assert client.get("/api/outcomes").json()["due"] is True and yahoo.asked == []
     assert client.post("/api/outcomes").status_code == 403
     page = client.post("/api/outcomes", headers=LOCAL).json()
-    assert page["due"] is False and page["days"] == 1 and round(page["rows"][0]["close"], 2) == 10.0
-    assert page["scanned"] == {"days": 1, "of": 3, "missed": ["2026-12-22", "2026-12-23"]}
-    assert page["groups"][0]["name"] == "All movers" and page["enough"] == outcomes.ENOUGH
+    assert page["due"] is False and page["everything"]["days"] == 1 and round(page["rows"][0]["close"], 2) == 10.0
+    assert page["scanned"] == {"days": 1, "of": 3, "missed": ["2026-12-22", "2026-12-23"], "rebuilt": []}
+    assert page["everything"]["groups"][0]["name"] == "All movers" and page["enough"] == outcomes.ENOUGH
 
 
 def test_a_failed_update_is_explained(yahoo, client, monkeypatch):  # noqa: F811
@@ -344,9 +373,10 @@ def test_fetch_reads_one_and_many_stocks_the_same_way(monkeypatch):
         calls.append(options)
         return table
 
-    monkeypatch.setattr(outcomes.yf, "download", download)
-    found = outcomes.fetch(["AAA", "GONE"], pd.Timestamp("2026-12-21"), pd.Timestamp("2026-12-22"))
-    assert list(found) == ["AAA"] and len(found["AAA"]) == 2
+    monkeypatch.setattr(retrivingStock.yf, "download", download)
+    monkeypatch.setattr(retrivingStock, "says_none", lambda symbol, options: symbol == "GONE")
+    found, failed = outcomes.fetch(["AAA", "GONE"], pd.Timestamp("2026-12-21"), pd.Timestamp("2026-12-22"))
+    assert list(found) == ["AAA"] and len(found["AAA"]) == 2 and failed == []
     assert calls[0]["auto_adjust"] is False and calls[0]["actions"] is True
     assert calls[0]["end"] == "2026-12-23"  # Yahoo leaves the end day out
 
@@ -364,3 +394,51 @@ def test_newest_first(yahoo):
     next_day = morning() + timedelta(days=1)
     scan(mover("CCC", 5.0, at=next_day), at=next_day)
     assert [r["symbol"] for r in outcomes.rows()] == ["CCC", "BBB", "AAA"]
+
+
+def rebuilt(symbol, gap, day):
+    return {"symbol": symbol, "name": f"{symbol} Inc.", "at": pd.Timestamp(f"{day} 09:15"), "price": 10 * (1 + gap / 100), "before": 10.0, "gap": gap}
+
+
+def test_rebuilt_mornings_are_followed_up_and_marked(yahoo):
+    scan(mover("AAA", 10.0))
+    outcomes.save_rebuilt("2026-12-22", [rebuilt("BBB", -20.0, "2026-12-22")])
+    yahoo.prices["AAA"] = bars([10, 11, 11, 11, 11, 11, 11])
+    yahoo.prices["BBB"] = bars([10, 10, 6, 6, 6, 6, 6, 6])
+    assert outcomes.record() == 2
+    newest, oldest = outcomes.rows()
+    assert (newest["symbol"], newest["rebuilt"], newest["news"], newest["scan_id"], newest["time"]) == ("BBB", True, "rebuilt", None, "09:15")
+    assert round(newest["close"], 2) == -25.0 and newest["ended"] == "further"
+    assert (oldest["symbol"], oldest["rebuilt"], oldest["news"]) == ("AAA", False, "unknown")
+
+
+def test_a_real_scan_always_wins(yahoo):
+    outcomes.save_rebuilt(DAY, [rebuilt("BBB", 9.0, DAY)])
+    assert [r["symbol"] for r in outcomes.rows()] == ["BBB"]
+    scan(mover("AAA", 10.0))
+    assert [r["symbol"] for r in outcomes.rows()] == ["AAA"]
+
+
+def test_a_real_scan_without_movers_wins_too(yahoo):
+    outcomes.save_rebuilt(DAY, [rebuilt("BBB", 9.0, DAY)])
+    scan()
+    assert outcomes.rows() == []
+
+
+def test_the_page_counts_rebuilt_days_apart(yahoo, client, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(movers, "new_york_now", lambda: morning("2026-12-23", 12))
+    scan(mover("AAA", 10.0))
+    outcomes.save_rebuilt("2026-12-22", [rebuilt("BBB", 20.0, "2026-12-22")])
+    yahoo.prices["AAA"], yahoo.prices["BBB"] = bars([10, 11, 11]), bars([10, 10, 9])
+    page = client.post("/api/outcomes", headers=LOCAL).json()
+    assert page["scanned"] == {"days": 1, "of": 3, "missed": ["2026-12-23"], "rebuilt": ["2026-12-22"]}
+    everything, scans_only = ({g["name"]: g["movers"] for g in page[k]["groups"]} for k in ("everything", "scans_only"))
+    assert everything["All movers"] == 2 and scans_only["All movers"] == 1
+    assert everything["Not written up"] == 1  # nobody tried to write up a rebuilt morning
+    assert (page["everything"]["days"], page["scans_only"]["days"]) == (2, 1)
+
+
+def test_saving_a_rebuilt_day_again_changes_nothing(yahoo):
+    outcomes.save_rebuilt(DAY, [rebuilt("BBB", 9.0, DAY)])
+    outcomes.save_rebuilt(DAY, [rebuilt("CCC", 9.0, DAY)])
+    assert [r["symbol"] for r in outcomes.rows()] == ["BBB"] and outcomes.rebuilt_days() == {DAY}
