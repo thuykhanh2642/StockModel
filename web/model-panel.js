@@ -6,8 +6,8 @@ const pct = (n) => `${(n * 100).toFixed(1)}%`;
 const gain = (n) => `${signed(n * 100)}%`; // search scores: improvement over one constant guess
 let job = { status: 'idle' }, timer = null, target = null, rounds = '10';
 
-export function renderModel(panel, stock, model, actions, range, market, morning, live, scores) {
-  target = { panel, stock, model, actions, range, market, morning, live, scores };
+export function renderModel(panel, stock, model, actions, range, market, morning, live, scores, versus) {
+  target = { panel, stock, model, actions, range, market, morning, live, scores, versus };
   draw();
   if (!timer) poll();
 }
@@ -23,11 +23,12 @@ async function poll() {
 }
 
 function draw() {
-  const { panel, stock, model, range, market, morning, live, scores } = target;
+  const { panel, stock, model, range, market, morning, live, scores, versus } = target;
   if (!stock) return;
   const kept = [...panel.querySelectorAll('details[open]')].map((d) => d.dataset.id);
   panel.replaceChildren(
     el('h2', {}, 'Expected range'), ...rangeSummary(stock, range, market, morning, live), trackRecord(stock, scores),
+    el('h2', {}, 'Next 5 days against the market'), ...againstMarket(stock, versus),
     el('h2', {}, 'Direction'), ...summary(stock, model), el('div', { class: 'train', id: 'train' }), ...details(stock, model));
   panel.querySelectorAll('details').forEach((d) => { if (kept.includes(d.dataset.id)) d.open = true; });
   drawTraining();
@@ -95,6 +96,39 @@ function trackRecord(stock, s) {
     kinds.direction.scored ? el('p', {}, `Always saying "up" would have been right ${kinds.direction.rises} times out of ${kinds.direction.scored}.`) : '',
     el('p', { class: 'quiet' }, `Recorded since ${day(s.since)}. Ranges should hold about 80% of the time.${most < s.enough ? ` Too few to judge yet: wait for at least ${s.enough}, over many different days.` : ' Stocks move together, so a few unusual days can still swing this.'}`));
   return box;
+}
+
+// An experiment that did not pass its test (see beat_market.py), so its real scores stay beside every call.
+function againstMarket(stock, v) {
+  if (!v) return [el('p', { class: 'quiet' }, 'Loading the call')];
+  if (!v.trained) return [el('p', { class: 'quiet' }, 'This experiment is not trained yet. Run python beat_market.py to train it.')];
+  const c = v.latest, r = v.record, t = v.tested, out = [];
+  if (!c) out.push(el('p', { class: 'call' }, `Nothing recorded for ${stock.symbol} yet`), el('p', { class: 'quiet' }, 'Calls are made after the close and before the next open, for stocks with current prices and over a year of history.'));
+  else if (c.call === 'none') out.push(el('p', { class: 'call' }, `No call after ${day(c.after)}`), el('p', {}, "It isn't sure enough to make one. That is normal on about 9 days in 10."));
+  else {
+    const beat = c.call === 'beat';
+    out.push(
+      el('p', { class: 'call' }, `${beat ? 'Leans towards beating' : 'Leans towards lagging'} the market`),
+      el('p', {}, `For the 5 trading days after ${day(c.after)}, compared with SPY, a fund of 500 large US companies. It puts the chance of ${beat ? 'beating' : 'lagging'} it at ${pct(beat ? c.chance : 1 - c.chance)}.`),
+      el('p', {}, `Simply betting against the last 5 days says ${c.simple === c.call ? 'the same' : 'the opposite'}.`));
+  }
+  out.push(el('p', {}, `An experiment that did not pass its test: its calls were right ${pct(t.right)} of the time on ${t.stocks} large stocks, ${t.from} to ${t.to}, and that simple bet ${pct(t.simple)}. The difference could be luck.`));
+  if (!v.tested_on) out.push(el('p', { class: 'quiet' }, `${stock.symbol} was not one of those stocks, so it may do worse here.`));
+  const box = el('details', { 'data-id': 'versus' }, el('summary', {}, 'Its live record'));
+  if (!r.nights) box.append(el('p', { class: 'quiet' }, 'Nothing recorded yet.'));
+  else {
+    const waiting = r.calls - r.scored;
+    if (r.scored) {
+      const row = (label, n) => el('tr', {}, el('th', { scope: 'row' }, label), el('td', {}, `${n} of ${r.scored}`), el('td', {}, pct(n / r.scored)));
+      box.append(el('table', {},
+        el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'All stocks'), el('th', { scope: 'col' }, 'Right'), el('th', { scope: 'col' }, 'Share'))),
+        el('tbody', {}, row('Its calls', r.hits), row('Betting against 5 days', r.simple))));
+    }
+    box.append(
+      el('p', {}, `${r.calls === 1 ? '1 call' : `${r.calls} calls`} in ${r.nights} chances since ${day(r.since)}.${waiting ? ` ${waiting} still waiting for ${waiting === 1 ? 'its' : 'their'} 5 days to pass.` : ''}`),
+      el('p', { class: 'quiet' }, r.scored < r.enough ? `Too few to judge yet: wait for at least ${r.enough} scored calls, over many different weeks.` : 'Calls made close together share the same days, so this is still less certain than it looks.'));
+  }
+  return [...out, box];
 }
 
 function summary(stock, model) {

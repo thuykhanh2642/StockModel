@@ -15,6 +15,7 @@ KEEP = 1000  # lines, about a month of runs
 
 
 def main() -> None:
+    import beat_market
     import market
     import server
 
@@ -25,7 +26,13 @@ def main() -> None:
         except Exception as exc:  # one stock must not stop the others
             print(f"{symbol}: could not be updated: {type(exc).__name__}")
     market.state()
-    print(f"{server.record_forecasts(note=print)} forecasts recorded in {server.forecasts.LOG}")
+    info = beat_market.about()
+    if info and info["year"] < server.retrivingStock.latest_session().year:
+        try:  # each January it learns the past year, as it was tested
+            print(f"The 5-day model was retrained for {beat_market.train()['year']}")
+        except Exception as exc:
+            print(f"The 5-day model could not be retrained, so last year's stays: {type(exc).__name__}: {exc}")
+    print(f"{server.record_forecasts(note=print)} forecasts recorded in {server.forecasts.LOG.parent}")
 
 
 def open_log():

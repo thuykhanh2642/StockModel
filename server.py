@@ -23,6 +23,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 ROOT = Path(__file__).resolve().parent
 os.chdir(ROOT)  # the existing modules use paths relative to the project
 
+import beat_market  # noqa: E402
 import earnings  # noqa: E402
 import forecasts  # noqa: E402
 import market  # noqa: E402
@@ -356,7 +357,13 @@ def record_forecasts(note=lambda text: None) -> int:
                 note(f"{symbol}: no updated range, too little price history")
                 continue
             rows.append(forecasts.morning_row(symbol, float(df["Close"].iloc[-1]), reading, forecast))
-    return forecasts.add(rows, now)
+    return forecasts.add(rows, now) + beat_market.record(histories, now, note)
+
+
+@app.get("/api/beat-market/{symbol}")
+def beat_market_state(symbol: str):
+    """The experiment's latest recorded call for a stock, and how all its calls have done."""
+    return beat_market.scorecard(read_backup, clean_symbol(symbol))
 
 
 record_lock = threading.Lock()

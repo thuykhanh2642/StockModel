@@ -25,6 +25,7 @@ Then open http://127.0.0.1:8000. Prices update when the page opens. Scans need p
 | Lasting market trouble (`market.py`) | On those days about 6 in 10 closes stay in range | Late by design: it sees trouble that lasts |
 | Morning shock (`screener/market_screener/market.py`) | Caught 5 of the 15 worst days, with 4 false alarms | Useful. Many bad days start after the open |
 | Up or down (`main_training.py`) | About as good as a coin flip | An experiment. Do not rely on it |
+| Beating the market over 5 days (`beat_market.py`) | Right on 53.1% of its calls. A one-line rule got 52.4% on the same days | An experiment that did not pass. It mostly says "no call" |
 
 Each file explains its method and how it was tested.
 
@@ -46,6 +47,7 @@ python record_forecasts.py
 | `move_size.py`, `morning.py`, `market.py` | The expected range, its morning update and the lasting-trouble warning |
 | `forecasts.py`, `record_forecasts.py` | The record of forecasts and how they did |
 | `Features.py`, `model_utils.py`, `main_training.py` | The direction model |
+| `beat_market.py` | The 5-day call against the market. `python beat_market.py` trains it; the scheduled recorder does so each January |
 | `Backup/`, `Earnings/`, `Forecasts/`, `saved_models/`, `ResultsCSV/` | Saved data, forecasts and models |
 | `screener/` | The premarket screener. The Movers page uses its code, and it still runs as its own app: see `screener/README.md` |
 | `prototype.py` | The original dashboard: `streamlit run prototype.py` |

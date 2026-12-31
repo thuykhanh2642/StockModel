@@ -14,6 +14,7 @@ from sklearn.ensemble import RandomForestClassifier
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import beat_market  # noqa: E402
 import earnings  # noqa: E402
 import forecasts  # noqa: E402
 import market  # noqa: E402
@@ -88,6 +89,8 @@ def client(tmp_path, monkeypatch, yahoo):
     monkeypatch.setattr(server, "training", server.Training())
     monkeypatch.setattr(market, "HISTORY", tmp_path / "market_misses.csv")
     monkeypatch.setattr(forecasts, "LOG", tmp_path / "Forecasts" / "log.csv")
+    monkeypatch.setattr(beat_market, "MODEL_DIR", tmp_path / "saved_models")
+    monkeypatch.setattr(beat_market, "LOG", tmp_path / "Forecasts" / "beat_market.csv")
     monkeypatch.chdir(tmp_path)
 
     goog = prices("2017-01-03", "2023-12-29")

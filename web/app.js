@@ -66,6 +66,7 @@ let model = null;
 let range = null; // where the next close should land
 let live = null; // the same, redrawn around this morning's price
 let scores = null; // how recorded forecasts have done
+let versus = null; // the 5-day call against the market, an experiment
 let market = null; // whether ranges can be trusted at all today
 let compared = []; // [{ symbol, rows }]
 let loadId = 0;
@@ -129,6 +130,7 @@ async function open(symbol) {
     range = null;
     live = null;
     scores = null;
+    versus = null;
     compared = compared.filter((c) => c.symbol !== symbol);
     document.title = `${symbol} ${data.close.toFixed(2)} | StockModel`;
     renderTickers();
@@ -139,7 +141,7 @@ async function open(symbol) {
     finishTool();
     showBars();
     if (tool) startTool(tool);
-    renderModel($('panel'), current, null, modelActions, range, market, latestScan(), live, scores);
+    renderModel($('panel'), current, null, modelActions, range, market, latestScan(), live, scores, versus);
     loadRange(id);
   } catch (error) {
     if (id !== loadId) return;
@@ -156,16 +158,17 @@ async function loadMarket() {
   if (current) await loadRange(loadId); // its width takes in the market's latest day
 }
 function drawPanel() {
-  if (current) renderModel($('panel'), current, model, modelActions, range, market, latestScan(), live, scores);
+  if (current) renderModel($('panel'), current, model, modelActions, range, market, latestScan(), live, scores, versus);
 }
 // Before today's close, the range is redrawn around the premarket price, then the opening price.
 async function loadLive(id) {
   const { symbol } = current;
-  const [morning, record] = await Promise.all([
-    api(`morning/${symbol}`).catch(() => null), api(`forecasts?symbol=${symbol}`).catch(() => null)]);
+  const [morning, record, call] = await Promise.all(
+    [`morning/${symbol}`, `forecasts?symbol=${symbol}`, `beat-market/${symbol}`].map((path) => api(path).catch(() => null)));
   if (id !== loadId) return;
   live = morning?.available && morning.after === range?.after ? morning : null;
   scores = record;
+  versus = call;
   drawPanel();
   applyRange();
 }

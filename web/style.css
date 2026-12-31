@@ -260,7 +260,7 @@ input[type="checkbox"]:disabled { cursor: default; opacity: .45; }
 .bar.open i { width: 30%; animation: search 1.6s cubic-bezier(.45, 0, .55, 1) infinite alternate; }
 @keyframes search { to { transform: translateX(233%); } }
 .panel details { border-top: 1px solid var(--line); }
-.panel .train + details, .panel details[data-id="record"] { margin-top: var(--s5); }
+.panel .train + details, .panel details[data-id="record"], .panel details[data-id="versus"] { margin-top: var(--s5); }
 .panel summary { padding: var(--s3) 0; font-weight: 600; cursor: pointer; }
 .panel summary:hover { color: var(--rise-text); }
 .panel details > :last-child { margin-bottom: var(--s4); }
