@@ -47,7 +47,7 @@ A morning without a scan can be rebuilt afterwards from Yahoo's 5-minute prices,
 python rebuild.py
 ```
 
-It takes some minutes and about 9,000 requests, so do not run it shortly before a scan. Rebuilt days have no news, are marked as rebuilt and can be left out on the page. How closely they match real scans is in `research/rules/9_rebuilt_scans.md`.
+It takes some minutes and about 11,000 requests. On a trading day it only runs after the close, when the splits of that day are known. If Yahoo leaves something out, nothing is saved and you can run it again later. Rebuilt days have no news, are marked as rebuilt and can be left out on the page. How closely they match real scans is in `research/rules/9_rebuilt_scans.md`.
 
 The same run also saves analysts' earnings and sales estimates to `Estimates/`, once a day, for about 180 stocks. Yahoo keeps only 90 days of them, so a missed day is hard to get back. No model uses them yet: they are being collected to test later. The folder is not in this repository. If you make it a private git repository of its own, with a remote, each run also commits and pushes it.
 

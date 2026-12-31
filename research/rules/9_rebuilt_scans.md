@@ -52,7 +52,7 @@ GOOD ENOUGH. Both scans ran, and the code and the text above were unchanged (reb
 The 14 missed mornings from 3 to 28 December were then filled in, at 09:15, with 20 movers each. Real scans were left as they were.
 What this does not show: how well a rebuild matches a scan at a busy moment. On 7 December, at 07:02, it found only 65%.
 
-## Two faults found by a review the same day, after the mornings were filled in
+## Faults found by reviews the same day, after the mornings were filled in
 
 - **Splits.** The list of stocks to download was cut by average volume before later splits were undone. Yahoo divides old volumes by 20
   after a 1 for 20 reverse split, so such a stock looked too thin. All 14 mornings were worked out again with the 157 stocks it had left out:
@@ -61,7 +61,33 @@ What this does not show: how well a rebuild matches a scan at a busy moment. On 
   stock without an answer stops it, and a morning with holes stays open. The follow-up in outcomes.py had the same fault for mornings over 15
   trading days old. The December download itself was complete: Yahoo has no 5-minute prices for the 3 stocks missing from it.
 
+Two more reviews found gaps in the second fix. A morning still passed as whole with only its 09:30 prices, with prices that ended at 09:00,
+or without the closes of the day before, and would have been saved without movers. The check looked at signs of a complete morning, not at
+what a scan needs. Now the scan itself is asked about the 30 busiest stocks: it must be able to use 90% of them, and on 21 real mornings it
+could use 29 or 30. At least 95% of all stocks must have complete daily prices (really 98.6% or more), and a morning without any mover is
+never saved. Three real mornings were then damaged in 14 ways, for all stocks at once: every one was refused.
+A server error, or an answer with opening but no closing prices, could also pass for "no prices". Now only Yahoo's own words for that
+count, or an answer without any price, and a retry no longer gets yfinance's remembered answer.
+The 14 mornings pass the stricter check.
+Then 28 December was rebuilt again from a full new download, on a copy. That showed two more things:
+- the stricter code took a quiet stock for a failed request, because Yahoo answers with today's price whatever the period. Only prices of
+  the period count now.
+- the limit about splits of the same day, above, had done harm. OMSW split 1 for 40 on 31 December, hours after the prices were downloaded,
+  and counted at 40 times its real price on 7 mornings. On 5 it was really below $1: it was taken out, and the next mover put in (VBIO,
+  ALAB, VBIO, TOP, BTDR). On 11 and 18 December it stays, at its real price. No other rebuilt mover split that day. A rebuild now only runs
+  after the close on a trading day: at 10:09 New York time only 91% of the stocks had a row for the day.
+A fourth review found that a missing trading day could hide a split. The cause: Yahoo sends the day of a split without trades as a row
+without prices, and the download dropped that row with its split. That had happened to 6 stocks, all with splits before December. Such rows
+are kept now. If Yahoo leaves out a day of a stock with enough of a gap to be a mover, the morning is not saved. The follow-up asks again
+for every missing price, also when a later one is known, for 15 trading days from the first try.
+A full rebuild of all 14 mornings then lost OMSW on 2 of them: Yahoo's 5-minute prices did not have its split yet, and a stock whose two
+price series disagree was dropped. Now they are converted when a listed split explains the difference (else the morning is not saved).
+In the end all 14 mornings were rebuilt from a new download: the same 280 movers, prices and outcomes as saved.
+
 The code therefore changed after the retest. Both comparisons above were repeated on the saved prices, and the retest also with the
 stocks the old list had left out: every number is the same. That checks the change. It is not a second pass.
 
+Known limit: a stock that did not trade at all on the day before is left out, though a scan could show it.
+Known limit: a split of the next trading day may change prices before Yahoo lists it, for a rebuild on the evening or weekend before.
+Known limit: if the premarket prices of only a small part of the stocks were missing, up to about one in eight, the check could miss it.
 Known limit: a stock Yahoo has daily but no 5-minute prices for cannot be found. OMH opened 68% up on 22 December and is one of these.

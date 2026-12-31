@@ -29,7 +29,8 @@ import retrivingStock
 OPENS = clock(9, 30)
 AHEAD = {"close": 0, "next": 1, "week": 5}  # trading days after the scan's own
 FIELDS = ("open", "high", "low", "close", "next", "week")
-GIVE_UP = 15  # trading days after which a stock Yahoo has no prices for is no longer asked about
+GIVE_UP = 15  # trading days for which a missing price is asked about again, from the first try on
+PRICES = ["Open", "High", "Low", "Close"]
 SAME_CLOSE = 0.02  # how far Yahoo's last close may be from the one the scan saw
 CONTROL = "SPY"  # asked for every time: without it, the download itself failed
 ENOUGH = 40  # days with movers before a pattern means much: movers of one day move together
@@ -86,7 +87,8 @@ def _db() -> closing:
     connection.execute(
         "CREATE TABLE IF NOT EXISTS outcomes (day TEXT, symbol TEXT, checked TEXT NOT NULL, problem TEXT, "
         "open REAL, high REAL, low REAL, close REAL, next REAL, week REAL, PRIMARY KEY (day, symbol))")
-    # A day is listed even when it had no movers, so it is not rebuilt again.
+    if "first" not in [column["name"] for column in connection.execute("PRAGMA table_info(outcomes)")]:
+        connection.execute("ALTER TABLE outcomes ADD COLUMN first TEXT")  # the day of the first try. Added 31 Dec 2026
     connection.execute("CREATE TABLE IF NOT EXISTS rebuilt_days (day TEXT PRIMARY KEY)")
     connection.execute(
         "CREATE TABLE IF NOT EXISTS rebuilt (day TEXT, symbol TEXT, name TEXT, at TEXT, price REAL, before REAL, "
@@ -139,8 +141,9 @@ def due(found: list[dict], known: dict, latest: pd.Timestamp) -> list[dict]:
         row = known.get((mover["day"], mover["symbol"]))
         if row is None:
             waiting.append(mover)
-        elif row["checked"] < f"{latest:%Y-%m-%d}" and age <= GIVE_UP and row["week"] is None:
-            if any(row[field] is None and ahead <= age for field, ahead in AHEAD.items()):
+        elif row["checked"] < f"{latest:%Y-%m-%d}" and any(row[field] is None and ahead <= age for field, ahead in AHEAD.items()):
+            # A rebuilt morning can be weeks old at the first try, and gets as many as a new one.
+            if (sessions > max(day, pd.Timestamp(row["first"] or day))).sum() <= GIVE_UP:
                 waiting.append(mover)
     return waiting
 
@@ -149,26 +152,27 @@ def fetch(symbols: list[str], start: pd.Timestamp, end: pd.Timestamp) -> tuple[d
     """Daily prices and splits, end day included, and the stocks whose request failed. One Yahoo has nothing for is in neither."""
     found, failed = retrivingStock.download_many(
         symbols, start=f"{start:%Y-%m-%d}", end=f"{end + pd.Timedelta(days=1):%Y-%m-%d}", actions=True)
-    whole = {s: df.dropna(subset=["Open", "High", "Low", "Close"]) for s, df in found.items()}
-    return {s: df for s, df in whole.items() if len(df)}, failed
+    empty = [s for s, df in found.items() if not len(df.dropna(subset=PRICES))]
+    return {s: df for s, df in found.items() if s not in empty}, failed + empty
 
 
 def follow(mover: dict, df: pd.DataFrame | None, sessions: pd.DatetimeIndex) -> tuple[dict, str | None]:
     """The mover's moves since the close before its day, as far as they are known, and what is wrong if anything."""
     at = sessions.get_loc(pd.Timestamp(mover["day"]))
     before, day = sessions[at - 1], sessions[at]
-    if df is None or before not in df.index or day not in df.index:
+    prices = pd.DataFrame() if df is None else df.dropna(subset=PRICES)  # a day without trades has a row, but no prices
+    if before not in prices.index or day not in prices.index:
         return {}, None
-    base = float(df.at[before, "Close"])
+    base = float(prices.at[before, "Close"])
     # Yahoo rewrites old prices when a stock splits. Only splits after that day separate its close from the scan's.
-    splits = df["Stock Splits"][df.index > day] if "Stock Splits" in df else pd.Series(dtype=float)
+    splits = df["Stock Splits"][df.index > day]
     since = float(splits[splits > 0].prod())
     if base <= 0 or abs(mover["before"] / (base * since) - 1) > SAME_CLOSE:
         return {}, "Prices do not match"
-    moves = {k: float(df.at[day, k.capitalize()]) / base - 1 for k in ("open", "high", "low", "close")}
+    moves = {k: float(prices.at[day, k.capitalize()]) / base - 1 for k in ("open", "high", "low", "close")}
     for field in ("next", "week"):
-        if at + AHEAD[field] < len(sessions) and (later := sessions[at + AHEAD[field]]) in df.index:
-            moves[field] = float(df.at[later, "Close"]) / base - 1
+        if at + AHEAD[field] < len(sessions) and (later := sessions[at + AHEAD[field]]) in prices.index:
+            moves[field] = float(prices.at[later, "Close"]) / base - 1
     return moves, None
 
 
@@ -184,21 +188,23 @@ def record() -> int:
     prices, failed = fetch([CONTROL, *sorted({m["symbol"] for m in waiting} - {CONTROL})], first, latest)
     if CONTROL not in prices:
         raise ConnectionError("Yahoo returned no prices")
-    updated = 0
+    updated, open_days = 0, prices[CONTROL].dropna(subset=PRICES).index
     with _db() as connection, connection:
         for mover in waiting:
-            if mover["symbol"] in failed:
-                continue  # nothing is known about it, so it is asked for again on the next run
+            at = sessions.get_loc(pd.Timestamp(mover["day"]))
+            needed = sessions[[n for n in (at - 1, *(at + ahead for ahead in AHEAD.values())) if n < len(sessions)]]
+            if mover["symbol"] in failed or not needed.isin(open_days).all():
+                continue  # its request failed, or a day is missing for the whole market: it is asked for again next time
             key = (mover["day"], mover["symbol"])
             moves, problem = follow(mover, prices.get(mover["symbol"]), sessions)
             old = known.get(key) or {}
             updated += any(old.get(field) is None for field in moves)
             connection.execute(
-                "INSERT INTO outcomes (day, symbol, checked, problem, open, high, low, close, next, week) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (day, symbol) DO UPDATE SET "
+                "INSERT INTO outcomes (day, symbol, checked, problem, open, high, low, close, next, week, first) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (day, symbol) DO UPDATE SET "
                 "checked = excluded.checked, problem = excluded.problem, "
                 + ", ".join(f"{f} = COALESCE({f}, excluded.{f})" for f in FIELDS),  # the first price stands
-                (*key, f"{latest:%Y-%m-%d}", problem, *(moves.get(f) for f in FIELDS)))
+                (*key, f"{latest:%Y-%m-%d}", problem, *(moves.get(f) for f in FIELDS), f"{latest:%Y-%m-%d}"))
     return updated
 
 

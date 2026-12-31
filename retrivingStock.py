@@ -20,7 +20,7 @@ from pandas.tseries.holiday import (
     nearest_workday,
     sunday_to_monday,
 )
-from yfinance.exceptions import YFTickerMissingError
+from yfinance.data import YfData
 
 BACKUP_DIR = "Backup"
 FIRST_DATE = "2017-01-01"
@@ -31,6 +31,8 @@ YAHOO = threading.Lock()
 SETTLES = pd.Timedelta(minutes=15)  # from the close until the closing price is final
 CHUNK = 200  # stocks in one bulk download
 WAITS = (0, 5, 30)  # seconds before each try of a bulk download
+CHART = "https://query2.finance.yahoo.com/v8/finance/chart/"  # where yfinance gets its prices
+NO_PRICES = ("No data found", "Data doesn't exist")  # how Yahoo's error starts when it has none for a stock or a period
 
 
 class MarketHolidays(AbstractHolidayCalendar):
@@ -159,11 +161,25 @@ def download(stock, start, end) -> pd.DataFrame:
 
 
 def says_none(symbol: str, options: dict) -> bool:
-    """Whether Yahoo answers that it has no prices for this stock. A request that fails is not such an answer."""
+    """Whether Yahoo itself says that it has no prices for this stock: in an error that says so, or in an answer about the
+    stock without any price. Everything else is a failed request, and yfinance does not tell the two apart."""
+    first, end = (int(pd.Timestamp(options[k], tz="America/New_York").timestamp()) for k in ("start", "end"))
+    asked = {
+        "period1": first, "period2": end, "interval": options.get("interval", "1d"),
+        "includePrePost": options.get("prepost", False)}
     try:
-        return not len(yf.Ticker(symbol).history(**options))
-    except YFTickerMissingError as e:
-        return "status_code" not in str(e)  # yfinance words a server error the same way
+        chart = YfData().get(CHART + symbol, params=asked).json()["chart"]
+        if chart["error"]:
+            return chart["error"]["description"].startswith(NO_PRICES)
+        (answer,) = chart["result"]
+        times, quote = answer.get("timestamp") or [], answer["indicators"]["quote"][0]
+        if not times:
+            return bool(answer["meta"]["symbol"]) and not any(quote.values())
+        # A quiet stock may come with only today's price, whatever the period. In the period all four prices must be empty.
+        asked_for = [first <= t < end for t in times]
+        return bool(answer["meta"]["symbol"]) and not any(
+            inside and price is not None
+            for k in ("open", "high", "low", "close") for inside, price in zip(asked_for, quote[k], strict=True))
     except Exception:
         return False
 
@@ -174,25 +190,25 @@ def download_many(symbols: list[str], **options) -> tuple[dict[str, pd.DataFrame
     A bulk download leaves out both the stocks without prices and those whose request failed. Asking for each missing one
     alone tells them apart: the first kind is in neither result, the second is tried again. If that does not help, the
     download ends there, and the stocks not asked for yet are returned as failed too.
+
+    A day on which a stock did not trade keeps its row, with empty prices: a split can fall on it. A day that Yahoo left
+    out has no row.
     """
-    options, found = {"auto_adjust": False, **options}, {}
+    options, found = {"auto_adjust": False, "keepna": True, **options}, {}
     for start in range(0, len(symbols), CHUNK):
         asked = symbols[start : start + CHUNK]
         for wait in WAITS:
             time.sleep(wait)
             with YAHOO:
+                YfData.cache_get.cache_clear()  # yfinance remembers answers about past days, failed ones too
                 table = yf.download(asked, progress=False, group_by="ticker", threads=8, **options)
                 for symbol in set(table.columns.get_level_values(0)) & set(asked) if table is not None and len(table) else ():
-                    df = table[symbol].dropna(subset=["Close"])
-                    if len(df):
+                    df = table[symbol].dropna(how="all")  # the days that only other stocks have
+                    if df["Close"].notna().any():
                         found[symbol] = df[~df.index.duplicated(keep=False)]
                 missing = [s for s in asked if s not in found]
-                hidden, yf.config.debug.hide_exceptions = yf.config.debug.hide_exceptions, False
-                try:
-                    with ThreadPoolExecutor(8) as pool:
-                        none = list(pool.map(lambda s: says_none(s, options), missing))
-                finally:
-                    yf.config.debug.hide_exceptions = hidden
+                with ThreadPoolExecutor(8) as pool:
+                    none = list(pool.map(lambda s: says_none(s, options), missing))
             asked = [s for s, nothing in zip(missing, none) if not nothing]
             if not asked:
                 break

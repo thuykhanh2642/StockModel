@@ -221,6 +221,103 @@ def test_a_failed_request_is_not_taken_for_missing_prices(yahoo):
     assert next(r for r in outcomes.rows() if r["symbol"] == "BUSY")["close"] is not None
 
 
+def test_a_missing_day_is_retried_even_when_a_later_one_is_known(yahoo):
+    scan(mover("AAA", 10.0))
+    whole = bars([10, 11, 12, 13, 14, 15, 16, 17])
+    yahoo.prices["AAA"] = whole.drop(pd.Timestamp("2026-12-22"))
+    yahoo.until("2026-12-29")
+    outcomes.record()
+    assert (outcomes.recorded()[DAY, "AAA"]["next"], outcomes.recorded()[DAY, "AAA"]["week"]) == (None, pytest.approx(0.6))
+    yahoo.prices["AAA"] = whole
+    yahoo.until("2026-12-30")
+    assert outcomes.record() == 1
+    assert outcomes.recorded()[DAY, "AAA"]["next"] == pytest.approx(0.2)
+    yahoo.until("2026-12-31")
+    assert outcomes.record() == 0 and len(yahoo.asked) == 2  # complete now
+
+
+def test_an_old_morning_gets_as_many_days_of_retries_as_a_new_one(yahoo):
+    """A rebuilt morning is often weeks old when it is first followed up."""
+    scan(mover("AAA", 10.0))
+    whole = bars([10, 11, 11, 11, 11, 11, 11, 11])
+    yahoo.prices["AAA"] = whole.drop(pd.Timestamp(DAY))
+    yahoo.until("2027-02-01")
+    assert outcomes.record() == 0 and outcomes.record() == 0 and len(yahoo.asked) == 1  # once a day
+    yahoo.until("2027-02-02")
+    assert outcomes.record() == 0 and len(yahoo.asked) == 2
+    yahoo.prices["AAA"] = whole
+    yahoo.until("2027-02-19")
+    assert outcomes.record() == 1
+
+
+def test_retries_of_an_old_morning_end_too(yahoo):
+    scan(mover("GONE", 10.0))
+    for day, asked in (("2027-02-01", 1), ("2027-02-23", 2), ("2027-02-24", 2)):  # 15 and 16 trading days after the first try
+        yahoo.until(day)
+        outcomes.record()
+        assert len(yahoo.asked) == asked, day
+
+
+def test_a_record_from_before_the_first_try_was_noted_still_works(yahoo, tmp_path):
+    import sqlite3
+
+    from market_screener.settings import data_directory
+
+    data_directory().mkdir(parents=True, exist_ok=True)
+    old = sqlite3.connect(data_directory() / "outcomes.sqlite3")
+    old.execute(
+        "CREATE TABLE outcomes (day TEXT, symbol TEXT, checked TEXT NOT NULL, problem TEXT, "
+        "open REAL, high REAL, low REAL, close REAL, next REAL, week REAL, PRIMARY KEY (day, symbol))")
+    old.execute("INSERT INTO outcomes VALUES (?, 'AAA', '2026-12-21', NULL, 0.1, 0.1, 0.1, 0.1, NULL, NULL)", (DAY,))
+    old.commit()
+    old.close()
+    scan(mover("AAA", 10.0))
+    yahoo.prices["AAA"] = bars([10, 12, 12, 12, 12, 12, 12])
+    assert outcomes.record() == 1
+    row = outcomes.recorded()[DAY, "AAA"]
+    assert row["close"] == 0.1 and row["next"] == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("day", ["2026-12-22", "2026-12-23"])
+def test_a_split_on_a_day_without_trades_is_not_lost(yahoo, day):
+    scan(mover("AAA", 10.0))
+    split = bars([5, 5.5, 5.5, 5.5, 5.5, 5.5, 5.5], splits={day: 2.0})
+    split.loc[day, ["Open", "High", "Low", "Close"]] = float("nan")
+    yahoo.prices["AAA"] = split
+    outcomes.record()
+    row = outcomes.recorded()[DAY, "AAA"]
+    assert row["problem"] is None and row["close"] == pytest.approx(0.1)
+    assert (row["next"] is None) == (day == "2026-12-22")
+
+
+@pytest.mark.parametrize("hole", ["2026-12-18", "2026-12-21", "2026-12-22", "2026-12-29"])
+@pytest.mark.parametrize("empty", [False, True])
+def test_a_day_missing_for_the_whole_market_is_not_recorded_as_missing(yahoo, hole, empty):
+    """The day before, the day itself, one day later and five days later. SPY trades on every one of them."""
+    scan(mover("AAA", 10.0))
+    whole = {"SPY": yahoo.prices["SPY"], "AAA": bars([10, 11, 11, 11, 11, 11, 11, 11])}
+    rows = {s: df.copy() for s, df in whole.items()}
+    for df in rows.values():
+        df.loc[hole, ["Open", "High", "Low", "Close"]] = float("nan")
+    yahoo.prices.update(rows if empty else {s: df.drop(pd.Timestamp(hole)) for s, df in whole.items()})
+    yahoo.until("2027-03-01")
+    assert outcomes.record() == 0 and outcomes.recorded() == {}
+    yahoo.prices.update(whole)
+    assert outcomes.record() == 1
+    assert None not in [outcomes.recorded()[DAY, "AAA"][f] for f in outcomes.FIELDS]
+
+
+def test_a_stock_with_closing_prices_only_is_a_failed_request(monkeypatch):
+    days = pd.DatetimeIndex(["2026-12-21", "2026-12-22"])
+    half = pd.DataFrame({"Open": float("nan"), "High": float("nan"), "Low": float("nan"), "Close": 1.0}, index=days)
+    split = half.fillna(1.0).assign(**{"Stock Splits": [0.0, 0.04]})
+    split.loc[days[1], outcomes.PRICES] = float("nan")
+    monkeypatch.setattr(retrivingStock, "download_many", lambda symbols, **options: ({"AAA": half, "BBB": split}, ["CCC"]))
+    found, failed = outcomes.fetch(["AAA", "BBB", "CCC"], *days)
+    assert list(found) == ["BBB"] and sorted(failed) == ["AAA", "CCC"]
+    assert found["BBB"].at[days[1], "Stock Splits"] == 0.04  # a day without trades stays, for its split
+
+
 def test_a_failed_request_keeps_what_was_known(yahoo):
     scan(mover("AAA", 10.0))
     yahoo.prices["AAA"] = bars([10, 11, 11, 11, 11, 11, 11])
