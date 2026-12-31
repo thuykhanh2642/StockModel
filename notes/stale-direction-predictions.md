@@ -1,6 +1,8 @@
 # StockModel | Stale next-day direction predictions
 
-**Open issue** · Reproduced December 30, 2026 · Reviewed at `d2cfd3b`
+**Fixed in `033ad08`** · Reproduced December 30, 2026 · Reviewed at `d2cfd3b`
+
+The text below describes the code before the fix. The research question at the end is still open.
 
 The recorder can score a Random Forest prediction against the wrong trading day. **Only show and record a next-day prediction when its features come from the latest saved close.** If that row is incomplete, skip the direction call and keep the other forecasts.
 
@@ -30,11 +32,11 @@ At review time, all 11 saved price histories had complete features after the 60-
 
 ## Proposed fix and regression checks
 
-- [ ] Require the final price row to have a complete feature vector before running inference. Never fall back to an earlier row.
-- [ ] At recording time, reject a call if `call["after"] != after`. Log the symbol and both dates. Keep the range forecasts and continue processing other symbols.
-- [ ] Show “No direction forecast for this close. Some indicators are unavailable.” Keep the historical scores visible. Retraining cannot restore missing inputs.
-- [ ] Test 14 equal closes preceded by a different close, then a 15th equal close. Confirm the first case works and the second produces neither a direction call nor a log entry.
-- [ ] Test recovery after a price move. Also inject a mismatched prediction date directly into the recorder to verify the second check independently.
+- [x] Require the final price row to have a complete feature vector before running inference. Never fall back to an earlier row.
+- [x] At recording time, reject a call if `call["after"] != after`. Log the symbol and both dates. Keep the range forecasts and continue processing other symbols.
+- [x] Show “No direction forecast for this close. Some indicators are unavailable.” Keep the historical scores visible. Retraining cannot restore missing inputs.
+- [x] Test 14 equal closes preceded by a different close, then a 15th equal close. Confirm the first case works and the second produces neither a direction call nor a log entry.
+- [x] Test recovery after a price move. Also inject a mismatched prediction date directly into the recorder to verify the second check independently.
 
 **Separate research question**  
 Would neutral values for undefined indicators improve coverage without hurting accuracy? Candidates include RSI 0.5, band position 0 and volatility ratio 1. Evaluate these separately with retraining and walk-forward tests. The date checks can ship without changing the features or retraining the model.
