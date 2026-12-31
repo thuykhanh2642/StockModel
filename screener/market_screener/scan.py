@@ -196,6 +196,15 @@ def classify(
     return row
 
 
+def reaches(gap_pct: float, minimum: float) -> bool:
+    """Whether a move is at least the minimum, up or down.
+
+    1.60 to 1.68 is exactly 5%, but comes out as 4.999999999999982. The allowance covers only that:
+    even a $100,000 stock priced to a hundredth of a cent moves in larger steps.
+    """
+    return abs(gap_pct) >= minimum - 1e-9
+
+
 def rank(rows: list[QuoteRow], settings: Settings) -> tuple[list[QuoteRow], dict[str, int]]:
     """Fresh movers that pass the price and volume floors, largest moves first.
 
@@ -207,7 +216,7 @@ def rank(rows: list[QuoteRow], settings: Settings) -> tuple[list[QuoteRow], dict
     for row in rows:
         if row.status != Status.FRESH or row.gap_pct is None:
             continue
-        if abs(row.gap_pct) < settings.minimum_gap:
+        if not reaches(row.gap_pct, settings.minimum_gap):
             filtered["Below minimum gap"] += 1
         elif row.watchlist:
             watched.append(row)

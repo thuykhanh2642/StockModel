@@ -115,9 +115,10 @@ def save_dataframe(df: pd.DataFrame, path: str) -> None:
 
 
 def save_training_metadata(stock_symbol: str, metadata: dict) -> None:
-    artifact_paths = get_artifact_paths(stock_symbol)
-    with open(artifact_paths["metadata"], "w", encoding="utf-8") as metadata_file:
+    path = get_artifact_paths(stock_symbol)["metadata"]
+    with open(f"{path}.tmp", "w", encoding="utf-8") as metadata_file:
         json.dump(metadata, metadata_file, indent=2, default=str)
+    os.replace(f"{path}.tmp", path)  # in one step, so nobody can read half a file
 
 
 def load_training_metadata(stock_symbol: str) -> dict | None:

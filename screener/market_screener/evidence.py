@@ -34,6 +34,7 @@ class EvidenceSet(BaseModel):
     web_search: str | None = None  # SearchStatus value when a web search was considered
     web_credits: int = 0
     as_of: datetime | None = None  # the scan's price time; only news up to it is kept
+    lookback_hours: int | None = None  # how far back news was accepted; older records lack it
 
     @property
     def late(self) -> bool:
@@ -56,16 +57,52 @@ def add_web_results(evidence: EvidenceSet, items: list[dict], status: str) -> Ev
         update={
             "items": evidence.items + new_items,
             "web_search": status,
-            # A successful web search completes research even if Yahoo failed.
-            "complete": evidence.complete or searched,
+            # What a web search finds completes research even if Yahoo failed. Finding nothing
+            # does not: Yahoo's news is still unknown.
+            "complete": evidence.complete or (searched and bool(new_items)),
         }
     )
+
+
+class _Watched:
+    """Yahoo's connection, noting whether every news answer was a real one.
+
+    yfinance turns an error or a broken answer into an empty list, which reads as "no news".
+    """
+
+    def __init__(self, data) -> None:
+        self._data, self.sound = data, True
+
+    def __getattr__(self, name: str):
+        return getattr(self._data, name)
+
+    def post(self, *args, **kwargs):
+        response = self._data.post(*args, **kwargs)
+        self.sound = self.sound and _is_news(response)
+        return response
+
+
+def _is_news(response) -> bool:
+    """A stock without news still gets a full answer, with an empty list deep inside."""
+    try:
+        answer = response.json()
+    except ValueError:
+        return False
+    if response.status_code != 200 or not isinstance(answer, dict) or answer.get("errors"):
+        return False
+    data = answer.get("data")
+    return isinstance(data, dict) and bool(data) and all(data.values())
 
 
 def fetch_yahoo_news(symbol: str, count: int) -> list[dict]:
     import yfinance as yf
 
-    return yf.Ticker(symbol).get_news(count=count) or []
+    ticker = yf.Ticker(symbol)
+    ticker._data = watched = _Watched(ticker._data)
+    news = ticker.get_news(count=count) or []
+    if not news and not watched.sound:
+        raise ConnectionError("Yahoo did not answer with news")
+    return news
 
 
 def _text(value, limit: int) -> str:
@@ -114,15 +151,20 @@ def gather_evidence(
     """
     now = now or datetime.now(UTC)
     end = as_of or now
+    result = EvidenceSet(
+        symbol=symbol, retrieved_at=now, complete=False, as_of=as_of, lookback_hours=lookback_hours
+    )
     try:
         raw_items = fetch(symbol, 20)
     except Exception:
         # Provider errors can include request details; record only the failure.
-        return EvidenceSet(symbol=symbol, retrieved_at=now, complete=False, as_of=as_of)
+        return result
+    if not isinstance(raw_items, list):
+        return result
     cutoff = end - timedelta(hours=lookback_hours)
     seen: set[str] = set()
     parsed = []
-    for raw in raw_items if isinstance(raw_items, list) else []:
+    for raw in raw_items:
         item = _parse(raw) if isinstance(raw, dict) else None
         if item and cutoff <= item["published_at"] <= end:
             if item["url"] not in seen:
@@ -130,4 +172,4 @@ def gather_evidence(
                 parsed.append(item)
     parsed.sort(key=lambda item: item["published_at"], reverse=True)
     items = [Evidence(id=f"E{i}", **item) for i, item in enumerate(parsed[:limit], 1)]
-    return EvidenceSet(symbol=symbol, retrieved_at=now, complete=True, items=items, as_of=as_of)
+    return result.model_copy(update={"complete": True, "items": items})

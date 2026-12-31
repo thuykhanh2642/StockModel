@@ -33,7 +33,13 @@ from move_size import (
     shared_widths,
     widening,
 )  # noqa: E402
-from model_utils import MODEL_VERSION, build_supervised_dataset, get_feature_columns  # noqa: E402
+from model_utils import (  # noqa: E402
+    MODEL_VERSION,
+    build_supervised_dataset,
+    get_feature_columns,
+    load_training_metadata,
+    save_training_metadata,
+)
 
 LOCAL = {"X-StockModel": "1"}
 NY = "America/New_York"
@@ -801,6 +807,65 @@ def test_a_call_for_another_day_is_never_recorded(client, evening_run, monkeypat
     note, = evening_run(prices("2023-01-03", "2026-12-29"))
     assert "2026-12-28" in note and "2026-12-29" in note
     assert recorded() == {("GOOG", "evening"), ("AMD", "evening"), ("AMD", "direction")}
+
+
+def test_a_damaged_model_file_costs_only_that_stocks_direction_call(client, evening_run):
+    Path("saved_models/GOOG_metadata.json").write_text('{"model_version": 2, "feat')
+    note, = evening_run(prices("2023-01-03", "2026-12-29"))
+    assert "no direction" in note
+    assert recorded() == {("GOOG", "evening"), ("AMD", "evening"), ("AMD", "direction")}
+
+
+def test_a_damaged_price_file_costs_only_that_stocks_forecasts(client, evening_run):
+    Path("Backup/CME.csv").write_text("half a fi")
+    evening_run(prices("2023-01-03", "2026-12-29"))
+    assert recorded() == {(symbol, kind) for symbol in ("AMD", "GOOG") for kind in ("evening", "direction")}
+
+
+def test_trouble_in_the_morning_or_with_the_5_day_calls_keeps_the_evening_forecasts(client, evening_run, monkeypatch):
+    def broken(*args):
+        raise KeyError("odd answer")
+
+    monkeypatch.setattr(morning, "now_in_new_york", lambda: at("2026-12-30 08:15"))
+    monkeypatch.setattr(morning, "fetch", dict.fromkeys)
+    monkeypatch.setattr(morning, "read", broken)
+    monkeypatch.setattr(beat_market, "record", broken)
+    note, = evening_run(prices("2023-01-03", "2026-12-29"))
+    assert "no updated range" in note
+    assert recorded() == {(symbol, kind) for symbol in ("AMD", "GOOG") for kind in ("evening", "direction")}
+
+
+def test_the_page_is_told_when_a_model_file_is_damaged(client):
+    Path("saved_models/GOOG_metadata.json").write_text('{"model_version": 2, "feat')
+    model = client.get("/api/model/GOOG").json()
+    assert model["exists"] and "Train it again" in model["error"] and model["calls"] == model["log"] == []
+
+
+def test_a_save_that_fails_halfway_leaves_the_old_model_details(client):
+    save_training_metadata("GOOG", {"model_version": 1})
+    endless = {"model_version": 2}
+    endless["self"] = endless
+    with pytest.raises(ValueError):
+        save_training_metadata("GOOG", endless)
+    assert load_training_metadata("GOOG") == {"model_version": 1}
+
+
+class JustOver:
+    """A model that finds a rise only a hair more likely than not."""
+    classes_, feature_importances_ = [0, 1], [1.0]
+
+    def predict_proba(self, rows):
+        return np.array([[0.49999, 0.50001]])
+
+
+def test_a_call_shown_as_up_is_scored_as_up(client, evening_run, monkeypatch):
+    monkeypatch.setattr(joblib, "load", lambda path: JustOver())
+    df = prices("2023-01-03", "2026-12-29")
+    evening_run(df)
+    assert client.get("/api/model/GOOG").json()["prediction"]["up"]
+    rise = df.iloc[[-1]].assign(Date=pd.Timestamp("2026-12-30"), Close=df["Close"].iloc[-1] * 1.01)
+    done = forecasts.scored({"GOOG": pd.concat([df, rise], ignore_index=True)}.get)
+    assert done.loc[done["kind"] == "direction", "hit"].tolist() == [True]
 
 
 def test_a_missing_day_leaves_the_forecast_unscored(client):

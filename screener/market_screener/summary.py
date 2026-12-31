@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from market_screener.diagnostics import NEW_YORK
+from market_screener.scan import reaches
 from market_screener.storage import scan_json_path
 
 SHORT_OUTCOMES = {
@@ -75,7 +76,7 @@ def watch_status(quote: dict, movers: dict[str, int], minimum_gap: float) -> str
         return f"Mover #{rank}{', split today' if quote.get('split') else ''}"
     if quote["status"] == "Fresh":
         gap = quote.get("gap_pct")
-        if gap is not None and abs(gap) >= minimum_gap and not quote.get("watchlist"):
+        if gap is not None and reaches(gap, minimum_gap) and not quote.get("watchlist"):
             return "Not a mover: added after this scan"
         return f"Under the {minimum_gap:g}% gap{', split today' if quote.get('split') else ''}"
     return WATCH_STATUS.get(quote["status"], quote["status"])

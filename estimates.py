@@ -78,6 +78,10 @@ def everyone(own: list[str]) -> list[str]:
     return list(dict.fromkeys([*beat_market.COMPANIES, *RESERVED, *own]))
 
 
+def _file(now: datetime) -> Path:
+    return FOLDER / f"{now:%Y-%m}.csv"
+
+
 def record(symbols: list[str], clock: Callable[[], datetime], note=lambda text: None) -> int:
     """Save today's estimates for every stock that has none yet today. Returns how many were saved.
 
@@ -85,7 +89,7 @@ def record(symbols: list[str], clock: Callable[[], datetime], note=lambda text: 
     and why.
     """
     now = clock()
-    path, day = FOLDER / f"{now:%Y-%m}.csv", f"{now:%Y-%m-%d}"
+    path, day = _file(now), f"{now:%Y-%m-%d}"
     done = set()
     if path.exists():
         with path.open(encoding="utf-8", newline="") as handle:
@@ -98,11 +102,12 @@ def record(symbols: list[str], clock: Callable[[], datetime], note=lambda text: 
             note(f"Yahoo gave no estimates {GIVE_UP} times in a row, so {len(waiting) - i} stocks wait for the next run")
             break
         try:
-            answer = fetch(symbol)
-            fresh, why = rows(symbol, answer, clock()), "Yahoo has none"
+            answer, now = fetch(symbol), clock()
+            fresh, why = rows(symbol, answer, now), "Yahoo has none"
         except Exception as exc:  # one stock must not stop the others
             fresh, why = [], type(exc).__name__
         if fresh:
+            path = _file(now)  # a run can cross midnight into the next month
             new = not path.exists()
             with path.open("a", encoding="utf-8", newline="") as handle:  # stock by stock, so a stopped run keeps its work
                 writer = csv.DictWriter(handle, COLUMNS)

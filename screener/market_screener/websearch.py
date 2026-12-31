@@ -166,16 +166,30 @@ class FirecrawlSearch:
         return int(value) if isinstance(value, int | float) else None
 
 
-def out_by(item: dict, moment: datetime, searched_at: datetime) -> bool:
-    """Whether a web result was surely published by `moment`.
+def _newest(item: dict, searched_at: datetime) -> datetime:
+    """The latest moment a web result can have been published.
 
     Results give only words such as "3 hours ago". Without them, one can be as new as the search.
     """
     ago = AGO.match(item["date_text"])
     if not ago:
-        return searched_at <= moment
+        return searched_at
     count = 1 if ago[1].lower() in ("a", "an") else int(ago[1])
-    return searched_at - count * AGO_UNITS[ago[2].lower()] <= moment
+    return searched_at - count * AGO_UNITS[ago[2].lower()]
+
+
+def out_by(item: dict, moment: datetime, searched_at: datetime) -> bool:
+    """Whether a web result was surely published by `moment`."""
+    return _newest(item, searched_at) <= moment
+
+
+def too_old(item: dict, start: datetime, searched_at: datetime) -> bool:
+    """Whether a web result was surely published before `start`.
+
+    Firecrawl can search the last hour, day or week, but not 48 hours. "2 days ago" can mean
+    anything from 48 to 72 hours, so it passes a limit of 48.
+    """
+    return _newest(item, searched_at) < start
 
 
 def parse_search_items(raw: list[dict]) -> list[dict]:

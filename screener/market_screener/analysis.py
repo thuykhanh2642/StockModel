@@ -247,6 +247,8 @@ def analyze(move: Move, evidence: EvidenceSet, provider: Provider) -> Analysis:
     outcome = MODEL_OUTCOMES[answer.outcome]
     if outcome != Outcome.NO_CATALYST and not cited:
         return result(Outcome.INCOMPLETE, "Claimed an event without citations", **meta)
+    if outcome == Outcome.CONFLICTING and len(cited) < 2:
+        return result(Outcome.INCOMPLETE, "Claimed a conflict from one report", **meta)
     if outcome == Outcome.DOCUMENTED_EVENT and answer.event_type == "none":
         return result(Outcome.INCOMPLETE, "Claimed an event without a category", **meta)
     return Analysis(

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Audit Forecast Integrity"
+  short_description: "Check StockModel dates, features, labels and saved forecasts"
+  default_prompt: "Use $audit-forecast-integrity to check StockModel forecast timing, labels and outcomes."

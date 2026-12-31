@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from market_screener.analysis import Analysis, Move, OllamaProvider, Provider, analyze
@@ -36,6 +36,7 @@ from market_screener.websearch import (
     SearchStatus,
     out_by,
     parse_search_items,
+    too_old,
 )
 
 ResultCallback = Callable[[QuoteRow, EvidenceSet, Analysis], None]
@@ -154,10 +155,12 @@ def collect_evidence(
         try:
             raw = search.search(row.symbol, row.name, settings.news_lookback_hours)
             searched_at, status = utcnow(), SearchStatus.SEARCHED
+            start = row.premarket_time - timedelta(hours=settings.news_lookback_hours)
             items = [
                 item
                 for item in parse_search_items(raw)
                 if out_by(item, row.premarket_time, searched_at)
+                and not too_old(item, start, searched_at)
             ]
         except SearchError as exc:
             items, status = [], exc.status

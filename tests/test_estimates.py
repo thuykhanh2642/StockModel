@@ -120,6 +120,13 @@ def test_each_stock_carries_the_time_of_its_own_answer(yahoo):
     assert saved()["made_at"].tolist() == ["2026-12-30T09:16:00-05:00", "2026-12-30T09:17:00-05:00"]
 
 
+def test_a_run_past_midnight_on_the_last_day_of_a_month_uses_the_new_months_file(yahoo):
+    times = iter(["2026-12-31 23:58", "2026-12-31 23:59", "2027-01-01 00:01"])
+    assert estimates.record(["GOOG", "CME"], lambda: at(next(times))) == 2
+    assert saved()["symbol"].tolist() == ["GOOG"] and saved("2027-01")["symbol"].tolist() == ["CME"]
+    assert estimates.record(["CME"], lambda: at("2027-01-01 00:05")) == 0  # already there for the 1st
+
+
 def test_a_stock_that_gives_nothing_is_named_and_does_not_stop_the_others(yahoo):
     notes = []
     yahoo["answers"] = {"ADR": {}, "CME": ValueError("odd answer")}
@@ -207,6 +214,20 @@ def test_the_scheduled_run_backs_up_even_when_saving_failed(run, monkeypatch, ca
     monkeypatch.setattr(estimates, "back_up", lambda: "Estimates backed up")
     record_forecasts.main()
     assert "Estimates backed up" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("module, step", [(server, "record_forecasts"), (server.market, "state"), (beat_market, "about")])
+def test_trouble_before_the_estimates_does_not_stop_them_or_the_backup(run, monkeypatch, capsys, module, step):
+    def broken(*args, **kwargs):
+        raise ValueError("damaged file")
+
+    monkeypatch.setattr(module, step, broken)
+    monkeypatch.setattr(estimates, "record", lambda symbols, now, note: 170)
+    monkeypatch.setattr(estimates, "back_up", lambda: "Estimates backed up")
+    record_forecasts.main()
+    out = capsys.readouterr().out
+    assert "damaged file" in out and "170" in out and "Estimates backed up" in out
+    assert run == ([] if step == "record_forecasts" else ["forecasts"])
 
 
 def test_trouble_with_estimates_does_not_break_the_run(run, monkeypatch, capsys):

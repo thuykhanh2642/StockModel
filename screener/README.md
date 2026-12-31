@@ -42,7 +42,7 @@ uv run --frozen python launch.py --scan --analyze --model qwen3.5-9b-lms:latest
 
 When a candidate has no Yahoo news, the research step searches recent news with Firecrawl if a Firecrawl key is saved in Connections (**Remember securely**). Each user needs their own free Firecrawl account. Searches cost about 2 credits each, are cached for 30 minutes, and stop at `web_search_max_credits` per scan (default 20). Without a key, such stocks are labelled "web search not set up"; a failed, capped or out-of-credits search is labelled research incomplete, never "no news".
 
-Only news that was out by the time of the scan's price is used. Web results give their age only roughly ("3 hours ago"), so one that may be newer than the price is left out.
+Only news that was out by the time of the scan's price is used. Web results give their age only roughly ("3 hours ago"), so one that may be newer than the price is left out, and so is one that is surely older than the news lookback. If Yahoo's news request fails and the web search finds nothing, the stock is labelled research incomplete.
 
 ### Morning market warning
 

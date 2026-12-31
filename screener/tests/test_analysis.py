@@ -98,6 +98,54 @@ def test_failed_news_retrieval_is_not_empty_news():
     assert "secret" not in result.model_dump_json()
 
 
+@pytest.mark.parametrize("reply", [{"error": "bad response"}, None, "<html>"])
+def test_an_answer_that_is_not_a_list_is_not_empty_news(reply):
+    assert not gather_evidence("ACME", 24, fetch=lambda s, c: reply, now=NOW).complete
+
+
+class Reply:
+    def __init__(self, status, text):
+        self.status_code, self.text = status, text
+
+    def json(self):
+        return json.loads(self.text)
+
+
+NO_NEWS = '{"data": {"lightyearList": {"main": {"edges": [], "pageInfo": {"hasNextPage": false}}}}}'
+
+
+@pytest.mark.parametrize(
+    "status, text, complete",
+    [
+        (200, NO_NEWS, True),  # as Yahoo answers for a stock without news
+        (200, '{"errors": [{"message": "INTERNAL_SERVER_ERROR"}], "data": null}', False),
+        (200, '{"errors": [{"message": "x"}], "data": {"lightyearList": null}}', False),
+        (200, "{}", False),
+        (500, '{"error": "Too Many Requests"}', False),
+        (502, "<html>oops</html>", False),
+    ],
+)
+def test_yahoo_refusing_is_told_apart_from_no_news(monkeypatch, status, text, complete):
+    from yfinance.data import YfData
+
+    # yfinance itself turns every one of these into an empty list.
+    monkeypatch.setattr(YfData, "post", lambda self, *args, **kwargs: Reply(status, text))
+    result = gather_evidence("ACME", 24, now=NOW)
+    assert result.complete == complete and result.items == []
+
+
+def test_a_conflict_needs_two_reports():
+    reply = answer(outcome="conflicting_evidence", citations=["E1", "E1"])
+    result = analyze(MOVE, evidence("guidance raised", "guidance cut"), FakeProvider(reply))
+    assert (result.outcome, result.problem) == (
+        Outcome.INCOMPLETE,
+        "Claimed a conflict from one report",
+    )
+    reply["citations"] = ["E1", "E2"]
+    result = analyze(MOVE, evidence("guidance raised", "guidance cut"), FakeProvider(reply))
+    assert result.outcome == Outcome.CONFLICTING and len(result.citations) == 2
+
+
 def test_documented_event_maps_citations_to_links():
     provider = FakeProvider(answer(citations=["E2", "E2"]))
     result = analyze(MOVE, evidence("guidance raised", "record revenue"), provider)

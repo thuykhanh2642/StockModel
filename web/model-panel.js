@@ -145,6 +145,7 @@ function summary(stock, model) {
     if (Date.now() - after > 5 * 864e5) out.push(el('p', { class: 'quiet' }, 'That day has already passed. The prices on file stop there.'));
   }
   const s = model.score;
+  if (!s) return out; // the request failed or the model's file is damaged: there is a message, but nothing to score
   if (model.days_since > 63) out.push(el('p', { class: 'warn' }, `It has not learned from the last ${model.days_since} trading days. Train it again to include them.`));
   const row = (label, a, b) => el('tr', {}, el('th', { scope: 'row' }, label), el('td', {}, a), el('td', {}, b));
   out.push(

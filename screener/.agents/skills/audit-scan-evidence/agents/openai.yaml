@@ -1,0 +1,4 @@
+interface:
+  display_name: "Audit Scan Evidence"
+  short_description: "Check premarket quote and catalyst evidence timing"
+  default_prompt: "Use $audit-scan-evidence to verify premarket freshness and the time window for cited news."

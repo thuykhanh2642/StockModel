@@ -5,6 +5,7 @@ import pytest
 from market_screener.diagnostics import NEW_YORK
 from market_screener.scan import Status, classify, previous_close, rank, run_scan
 from market_screener.settings import Settings
+from market_screener.summary import watch_status
 from market_screener.universe import (
     Listing,
     cached_listings,
@@ -247,6 +248,25 @@ def test_rank_filters_and_sorts_by_size_of_move():
         "Below minimum average volume": 1,
         "Beyond maximum candidates": 1,
     }
+
+
+@pytest.mark.parametrize(
+    "close, price, reaches",
+    [
+        (1.60, 1.68, True),  # exactly +5%, but 4.999999999999982 in floating point
+        (1.40, 1.33, True),  # exactly -5%
+        (20, 21, True),
+        (1.60, 1.6799, False),
+        (1.40, 1.3301, False),
+        (400_000, 419_999.99, False),
+    ],
+)
+def test_a_move_of_exactly_the_minimum_counts(close, price, reaches):
+    raw = quote(regularMarketPrice=close, preMarketPrice=price, preMarketChangePercent=None)
+    row = classify(LISTING, raw, at(8), 5)
+    assert bool(rank([row], Settings(minimum_gap=5))[0]) == reaches
+    listed = watch_status(row.model_dump(mode="json"), {}, 5.0) != "Under the 5% gap"
+    assert listed == reaches
 
 
 def test_run_scan_reports_failed_batches_and_missing_quotes():

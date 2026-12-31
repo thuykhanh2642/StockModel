@@ -308,17 +308,26 @@ def forecast_scores(symbol: str = ""):
     return forecasts.scorecard(read_backup, clean_symbol(symbol) if symbol else None)
 
 
+def why(exc: Exception) -> str:
+    return str(exc) if type(exc) is ValueError else type(exc).__name__  # only our own ValueErrors read as a reason
+
+
 def record_forecasts(note=lambda text: None) -> int:
     """Write down today's forecasts for every saved stock, if they can still be called forecasts.
 
-    note(text) is told about every stock that gets no forecast, and why.
+    note(text) is told about every stock that gets no forecast, and why. A damaged file or an odd answer costs
+    only the forecast that needed it.
     """
     if not morning.available():
         note("Nothing recorded: the screener's packages are not installed.")
         return 0
     now, rows, histories = morning.now_in_new_york(), [], {}
     for symbol in local_symbols():
-        df = read_backup(symbol)
+        try:
+            df = read_backup(symbol)
+        except Exception as exc:
+            note(f"{symbol}: skipped, its saved prices could not be read: {type(exc).__name__}")
+            continue
         if df is None or df["Date"].iloc[-1] != retrivingStock.latest_session():
             note(f"{symbol}: skipped, " + ("no saved prices" if df is None else f"its prices end on {df['Date'].iloc[-1]:%d %b %Y}"))
             continue
@@ -328,22 +337,22 @@ def record_forecasts(note=lambda text: None) -> int:
             continue
         try:
             rows.append(forecasts.evening_row(symbol, close, expected_range(df, *range_inputs(symbol))))
-        except ValueError:
-            note(f"{symbol}: no evening range, too little price history")
-        metadata = load_training_metadata(symbol)
-        if metadata and metadata.get("model_version") == MODEL_VERSION and (MODEL_DIR / f"{symbol}.pkl").exists():
-            try:
-                call = predict_latest(symbol, df, metadata["feature_columns"])
-                if call["after"] == after:
-                    rows.append(forecasts.direction_row(symbol, close, after, call["chance_up"]))
-                else:  # scored later as a call for the wrong day
-                    note(f"{symbol}: no direction, the call was for {call['after']} and not for {after}")
-            except IncompleteDay as exc:
-                note(f"{symbol}: no direction, {exc}")
-            except Exception as exc:
-                print(f"{symbol}: no direction to record: {type(exc).__name__}")
-        else:
-            note(f"{symbol}: no direction, it has no up-to-date trained model")
+        except Exception as exc:
+            note(f"{symbol}: no evening range, {why(exc)}")
+        try:
+            metadata = load_training_metadata(symbol)
+            if not metadata or metadata.get("model_version") != MODEL_VERSION or not (MODEL_DIR / f"{symbol}.pkl").exists():
+                note(f"{symbol}: no direction, it has no up-to-date trained model")
+                continue
+            call = predict_latest(symbol, df, metadata["feature_columns"])
+            if call["after"] == after:
+                rows.append(forecasts.direction_row(symbol, close, after, call["chance_up"]))
+            else:  # scored later as a call for the wrong day
+                note(f"{symbol}: no direction, the call was for {call['after']} and not for {after}")
+        except IncompleteDay as exc:
+            note(f"{symbol}: no direction, {exc}")
+        except Exception as exc:
+            note(f"{symbol}: no direction, its saved model could not be used: {type(exc).__name__}")
     active = [s for s, df in histories.items() if morning.window(df["Date"].iloc[-1], now)]
     if active:
         try:
@@ -353,18 +362,22 @@ def record_forecasts(note=lambda text: None) -> int:
             quotes = None
         for symbol in active if quotes is not None else []:
             df = histories[symbol]
-            reading = morning.read(symbol, df, quotes.get(symbol), now)
-            if not reading["available"]:
-                note(f"{symbol}: no updated range, {reading['reason']}")
-                continue
             try:
+                reading = morning.read(symbol, df, quotes.get(symbol), now)
+                if not reading["available"]:
+                    note(f"{symbol}: no updated range, {reading['reason']}")
+                    continue
                 forecast = morning_range(df, reading["gap"], reading["price"], *range_inputs(symbol))
-            except ValueError:
-                note(f"{symbol}: no updated range, too little price history")
-                continue
-            rows.append(forecasts.morning_row(symbol, float(df["Close"].iloc[-1]), reading, forecast))
+                rows.append(forecasts.morning_row(symbol, float(df["Close"].iloc[-1]), reading, forecast))
+            except Exception as exc:
+                note(f"{symbol}: no updated range, {why(exc)}")
     # The clock is read again: a forecast counts from when it was finished, not from when the run began.
-    return forecasts.add(rows, morning.now_in_new_york()) + beat_market.record(histories, morning.now_in_new_york, note)
+    saved = forecasts.add(rows, morning.now_in_new_york())
+    try:
+        saved += beat_market.record(histories, morning.now_in_new_york, note)
+    except Exception as exc:
+        note(f"No 5-day market calls: {type(exc).__name__}: {exc}")
+    return saved
 
 
 @app.get("/api/beat-market/{symbol}")
@@ -399,12 +412,15 @@ def predict_latest(symbol: str, df: pd.DataFrame, columns: list[str]) -> dict:
     return {
         "after": row["Date"].iloc[0].strftime("%Y-%m-%d"),
         "up": chance > 0.5,
-        "chance_up": round(chance, 4),
+        "chance_up": chance,  # not rounded: 0.50001 is an up call, and must be scored as one
         "importances": sorted(
             ({"feature": c, "share": float(v)} for c, v in zip(columns, model.feature_importances_)),
             key=lambda item: -item["share"],
         ),
     }
+
+
+UNREADABLE = "The saved model could not be opened. Train it again."
 
 
 @app.get("/api/model/{symbol}")
@@ -413,7 +429,11 @@ def model(symbol: str):
     df = read_backup(symbol)
     if not (MODEL_DIR / f"{symbol}.pkl").exists() or df is None:
         return {"exists": False}
-    metadata = load_training_metadata(symbol)
+    try:
+        metadata = load_training_metadata(symbol)
+    except (OSError, ValueError) as exc:
+        print(f"{symbol}: the saved model's details could not be read: {type(exc).__name__}")
+        return {"exists": True, "outdated": False, "error": UNREADABLE, "calls": [], "log": []}
     if not metadata or metadata.get("model_version") != MODEL_VERSION:
         return {"exists": True, "outdated": True, "calls": [], "log": []}
     trained_to = metadata["holdout_end_prediction_date"]
@@ -439,7 +459,7 @@ def model(symbol: str):
         result["error"] = "No direction forecast for this close. Some indicators are unavailable."
     except Exception as exc:
         print(f"{symbol}: the saved model could not be used: {exc}")
-        result["error"] = "The saved model could not be opened. Train it again."
+        result["error"] = UNREADABLE
     return result
 
 

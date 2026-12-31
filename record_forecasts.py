@@ -14,6 +14,14 @@ RUN_LOG = Path(__file__).resolve().parent / "Forecasts" / "runs.log"
 KEEP = 1000  # lines, about a month of runs
 
 
+def attempt(work, trouble: str):
+    """The result of work(), or None after saying what went wrong: one failed step must not stop the next."""
+    try:
+        return work()
+    except Exception as exc:
+        print(f"{trouble}: {type(exc).__name__}: {exc}")
+
+
 def main() -> None:
     import beat_market
     import estimates
@@ -27,19 +35,22 @@ def main() -> None:
             server.download(symbol, x_stockmodel="1")
         except Exception as exc:  # one stock must not stop the others
             print(f"{symbol}: could not be updated: {type(exc).__name__}")
-    market.state()
-    info = beat_market.about()
+    attempt(market.state, "The market could not be checked")
+    info = attempt(beat_market.about, "The 5-day model's details could not be read")
     if info and info["year"] < server.retrivingStock.latest_session().year:
-        try:  # each January it learns the past year, as it was tested
-            print(f"The 5-day model was retrained for {beat_market.train()['year']}")
-        except Exception as exc:
-            print(f"The 5-day model could not be retrained, so last year's stays: {type(exc).__name__}: {exc}")
-    print(f"{server.record_forecasts(note=print)} forecasts recorded in {server.forecasts.LOG.parent}")
-    try:  # last, so it never delays a forecast that has a deadline
-        saved = estimates.record(estimates.everyone(server.local_symbols()), morning.now_in_new_york, note=print)
+        # Each January it learns the past year, as it was tested.
+        trained = attempt(beat_market.train, "The 5-day model could not be retrained, so last year's stays")
+        if trained:
+            print(f"The 5-day model was retrained for {trained['year']}")
+    recorded = attempt(lambda: server.record_forecasts(note=print), "Forecasts could not be recorded")
+    if recorded is not None:
+        print(f"{recorded} forecasts recorded in {server.forecasts.LOG.parent}")
+    # Last, so they never delay a forecast that has a deadline.
+    saved = attempt(
+        lambda: estimates.record(estimates.everyone(server.local_symbols()), morning.now_in_new_york, note=print),
+        "Analysts' estimates could not be saved")
+    if saved is not None:
         print(f"Analysts' estimates saved for {saved} more stocks")
-    except Exception as exc:
-        print(f"Analysts' estimates could not be saved: {type(exc).__name__}: {exc}")
     print(estimates.back_up() or "Analysts' estimates have no backup")
 
 

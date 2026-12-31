@@ -143,6 +143,38 @@ def test_web_results_from_after_the_price_are_left_out(tmp_path, monkeypatch):
     assert [item.date_text for item in evidence.items] == ["3 hours ago", "12 minutes ago"]
 
 
+@pytest.mark.parametrize(
+    "hours, kept",
+    [
+        (2, ["1 hour ago", "2 hours ago"]),
+        (24, ["1 hour ago", "2 hours ago", "12 hours ago", "1 day ago"]),
+        (48, ["1 hour ago", "2 hours ago", "12 hours ago", "1 day ago", "2 days ago"]),
+    ],
+)
+def test_web_results_older_than_the_lookback_are_left_out(tmp_path, monkeypatch, hours, kept):
+    dates = ["1 hour ago", "2 hours ago", "12 hours ago", "1 day ago", "2 days ago", "6 days ago"]
+    items = [
+        {**NEWS_ITEM, "date": date, "url": f"https://wire.example/{n}"}
+        for n, date in enumerate(dates)
+    ]
+    result = scan_result(row("NONEWS", 12.0))
+    scan_id = save_scan(result, tmp_path)
+    search, _ = searcher(tmp_path / "cache", ok(items))
+    monkeypatch.setattr(pipeline, "utcnow", lambda: NOW)
+    settings = Settings(news_lookback_hours=hours)
+    research_candidates(scan_id, result, settings, None, tmp_path, news=news, search=search)
+    evidence = EvidenceSet.model_validate(scan_candidates(scan_id, tmp_path)[0]["evidence"])
+    assert [item.date_text for item in evidence.items] == kept
+    assert evidence.lookback_hours == hours  # so an old scan can still be checked
+
+
+def test_an_empty_web_search_does_not_hide_that_yahoo_failed():
+    failed_yahoo = EvidenceSet(symbol="ACME", retrieved_at=NOW, complete=False)
+    merged = add_web_results(failed_yahoo, [], "searched")
+    result = analyze(MOVE, merged, FakeProvider(answer()))
+    assert (result.outcome, result.problem) == (Outcome.INCOMPLETE, "News retrieval failed")
+
+
 def test_web_results_continue_numbering_and_complete_research():
     failed_yahoo = EvidenceSet(symbol="ACME", retrieved_at=NOW, complete=False)
     merged = add_web_results(failed_yahoo, parse_search_items([NEWS_ITEM] * 2), "searched")
