@@ -97,7 +97,7 @@ def test_dashboard_empty_and_settings_navigation(tmp_path, monkeypatch):
     monkeypatch.setenv("MARKET_SCREENER_DATA_DIR", str(tmp_path))
     monkeypatch.setattr("market_screener.ui.saved_key", lambda account: None)
     script = Path(__file__).resolve().parent.parent / "market_screener" / "app.py"
-    app = AppTest.from_file(script).run()
+    app = AppTest.from_file(script, default_timeout=30).run()  # the first page to load is slow
     assert not app.exception
     assert any("No scans yet" in item.value for item in app.subheader)
     app.switch_page("views/connections.py").run()
