@@ -1,0 +1,21 @@
+close to close (as tested)
+   model                            +0.0276 [+0.0142,+0.0415] 12/13   each stock's own average removed: +0.0193 [+0.0052,+0.0344] 11/13
+   earnings surprise alone          +0.0118 [+0.0028,+0.0202] 10/13   each stock's own average removed: +0.0089 [+0.0003,+0.0169] 10/13
+   last 5 days, reversed            +0.0077 [-0.0021,+0.0176] 9/13   each stock's own average removed: +0.0108 [+0.0014,+0.0207] 10/13
+   past year's trend                +0.0172 [-0.0030,+0.0357] 9/13   each stock's own average removed: +0.0029 [-0.0160,+0.0220] 7/13
+   place in day's range, reversed   +0.0126 [+0.0072,+0.0183] 11/13   each stock's own average removed: +0.0139 [+0.0084,+0.0194] 12/13
+   best 11 minus worst 11 of 110 over 5 days: +0.274% [+0.083,+0.465]  best +0.232% worst -0.043% vs SPY; by year {2012: 0.34, 2013: 0.22, 2014: 0.27, 2015: 0.66, 2016: 0.16, 2017: 0.02, 2018: 0.24, 2019: 0.4, 2020: 0.67, 2021: -0.17, 2022: 0.06, 2023: 0.17, 2024: 0.54}
+from the next open
+   model                            +0.0238 [+0.0104,+0.0371] 10/13   each stock's own average removed: +0.0162 [+0.0023,+0.0307] 10/13
+   earnings surprise alone          +0.0118 [+0.0031,+0.0198] 10/13   each stock's own average removed: +0.0095 [+0.0011,+0.0175] 10/13
+   last 5 days, reversed            +0.0043 [-0.0046,+0.0141] 8/13   each stock's own average removed: +0.0072 [-0.0014,+0.0169] 10/13
+   past year's trend                +0.0134 [-0.0066,+0.0336] 10/13   each stock's own average removed: -0.0002 [-0.0192,+0.0188] 6/13
+   place in day's range, reversed   +0.0067 [+0.0020,+0.0121] 10/13   each stock's own average removed: +0.0080 [+0.0031,+0.0132] 12/13
+   best 11 minus worst 11 of 110 over 5 days: +0.233% [+0.052,+0.407]  best +0.193% worst -0.040% vs SPY; by year {2012: 0.31, 2013: 0.2, 2014: 0.18, 2015: 0.61, 2016: 0.04, 2017: 0.0, 2018: 0.22, 2019: 0.32, 2020: 0.65, 2021: -0.19, 2022: 0.08, 2023: 0.14, 2024: 0.48}
+from the next close
+   model                            +0.0219 [+0.0097,+0.0344] 12/13   each stock's own average removed: +0.0137 [+0.0004,+0.0276] 9/13
+   earnings surprise alone          +0.0117 [+0.0026,+0.0200] 10/13   each stock's own average removed: +0.0088 [+0.0005,+0.0170] 10/13
+   last 5 days, reversed            +0.0061 [-0.0033,+0.0160] 9/13   each stock's own average removed: +0.0091 [+0.0004,+0.0187] 10/13
+   past year's trend                +0.0173 [-0.0026,+0.0363] 10/13   each stock's own average removed: +0.0030 [-0.0156,+0.0225] 6/13
+   place in day's range, reversed   +0.0058 [+0.0010,+0.0114] 7/13   each stock's own average removed: +0.0070 [+0.0021,+0.0123] 8/13
+10 random stocks: top pick beats bottom pick 52.22% [0.501 0.545]

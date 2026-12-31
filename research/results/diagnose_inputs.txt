@@ -1,0 +1,38 @@
+what the model leans on (share of gain):
+{'hy20': 2.200000047683716, 'x5': 2.200000047683716, 'ig20': 2.200000047683716, 'sec5': 2.200000047683716, 'm60': 2.200000047683716, 'hy60': 2.0999999046325684, 'm20': 2.0999999046325684, 'x250': 2.0999999046325684, 'insec5': 2.0999999046325684, 'ig60': 2.0999999046325684, 'sec20': 2.0999999046325684, 'tnx20': 2.0999999046325684, 'vol': 2.0, 'm5': 2.0, 'vix': 2.0}
+junk columns: {'JUNK3': 1.7300000190734863, 'JUNK4': 1.659999966621399, 'JUNK2': 1.6399999856948853, 'JUNK1': 1.6200000047683716, 'JUNK0': 1.6100000143051147} | real columns below the best junk one: 8 of 50
+
+what helps on new years: loss when a group is shuffled
+                 group  AUC loss x1e4     t  years>0  rankcorr loss x1e3    t2  years2>0
+              earnings          37.16  3.46       12                8.41  3.52        11
+ long move against SPY          32.50  2.80       10                7.33  2.80        10
+    sector against SPY          28.68  3.57       12                3.68  2.21        10
+market mood (SPY, VIX)          17.36  1.68        7                4.77  4.05        12
+    against its sector          16.55  3.52       11                3.50  3.37        10
+short move against SPY          15.63  2.58       10                1.41  1.25        10
+      60-250 day trend          10.55  1.15        9                2.46  1.09         8
+              insiders           4.14  1.36        9                1.24  1.74         9
+      rates and credit           2.62  0.12        6                5.14  3.28        10
+            volatility           1.70  0.58        8                0.27  0.41         7
+  last 1-20 days' move           0.61  0.15        6                0.72  1.01         9
+                volume          -1.79 -1.65        4               -0.03 -0.10         5
+        5 junk columns          -3.42 -1.36        6               -0.29 -0.56         7
+
+each feature alone against the next 5 days, strongest of 86
+  feature  rank corr       t  years same sign /13
+    place    -0.0126 -4.5227                   11
+sellusd20     0.0146  2.8372                    9
+  selln20     0.0151  2.8061                   10
+    react     0.0098  2.6212                    9
+      sur     0.0118  2.5316                   10
+   insec5    -0.0101 -2.4991                   11
+       r1    -0.0074 -2.4449                    9
+   kurt60     0.0108  2.2549                   12
+  selln60     0.0140  2.2073                    9
+   place5    -0.0098 -2.1969                    7
+   volvol     0.0105  2.1556                    9
+sellusd60     0.0116  1.7707                    8
+   bigday     0.0065  1.7334                    7
+  mom12_1     0.0176  1.7273                    9
+features with |t|>2: 11 | expected by luck: 4.3 | |t|>3.3 (allowing for 86 looks): 1
+seconds 27

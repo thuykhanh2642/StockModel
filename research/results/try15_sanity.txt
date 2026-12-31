@@ -1,0 +1,10 @@
+link with the past (should be clear for the surprises, and cheap stocks should have fallen)
+  profitability      {'past year': 0.107, 'past 60 sessions': 0.013}
+  cash backing       {'past year': 0.002, 'past 60 sessions': 0.014}
+  low asset growth   {'past year': -0.106, 'past 60 sessions': -0.014}
+  few new shares     {'past year': -0.049, 'past 60 sessions': 0.017}
+  profit surprise    {'past year': 0.259, 'past 60 sessions': 0.092}
+  sales surprise     {'past year': 0.254, 'past 60 sessions': 0.067}
+  cheapness          {'past year': -0.14, 'past 60 sessions': -0.12}
+average 60-session return by fifth of the score, worst to best: [np.float64(3.87), np.float64(3.6), np.float64(3.29), np.float64(3.58), np.float64(3.24)]
+best minus worst fifth -0.63%, 95% [-1.52  0.4 ] | best fifth ahead of worst in 50% of periods

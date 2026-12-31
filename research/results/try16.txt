@@ -1,0 +1,8 @@
+stock-days with financials {2009: 0.02, 2010: 0.76, 2011: 0.96, 2013: 0.97, 2018: 0.98, 2024: 1.0}
+A: the app's inputs          rank corr +0.0202 AUC 0.5109 | minus A +0.0000 95% [+0.0000,+0.0000] 99.7% [+0.0000,+0.0000] better 0/12 without best year +0.0000
+B: with financials           rank corr +0.0206 AUC 0.5105 | minus A +0.0004 95% [-0.0048,+0.0056] 99.7% [-0.0075,+0.0087] better 6/12 without best year -0.0011
+   by year {2013: np.float64(0.0043), 2014: np.float64(0.001), 2015: np.float64(-0.0054), 2016: np.float64(-0.0167), 2017: np.float64(0.0089), 2018: np.float64(0.0119), 2019: np.float64(-0.0036), 2020: np.float64(0.0125), 2021: np.float64(0.0173), 2022: np.float64(-0.0201), 2023: np.float64(-0.0006), 2024: np.float64(-0.005)}
+control: another company's   rank corr +0.0196 AUC 0.5097 | minus A -0.0006 95% [-0.0033,+0.0020] 99.7% [-0.0045,+0.0034] better 6/12 without best year -0.0012
+planted 0.02                 rank corr +0.0240 AUC 0.5121 | minus A +0.0038 95% [+0.0024,+0.0051] 99.7% [+0.0016,+0.0059] better 11/12 without best year +0.0034
+share of splitting gain from financials 13.4% (7 of 49 = 14%) {'profitability': np.float32(1.8), 'cash backing': np.float32(1.8), 'low asset growth': np.float32(1.8), 'few new shares': np.float32(1.9), 'profit surprise': np.float32(2.1), 'sales surprise': np.float32(2.1), 'cheapness': np.float32(1.9)}
+seconds 53

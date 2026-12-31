@@ -1,0 +1,3 @@
+ 5 sessions: 653 separate periods | noise if clues were pure chance 0.0037 | noise of real slow clues [0.0104 0.0112 0.01  ] | smallest strength seen 4 times in 5 at the strict 99.6% level: 0.039, at 95%: 0.029
+20 sessions: 163 separate periods | noise if clues were pure chance 0.0075 | noise of real slow clues [0.0189 0.022  0.0179] | smallest strength seen 4 times in 5 at the strict 99.6% level: 0.073, at 95%: 0.055
+60 sessions: 54 separate periods | noise if clues were pure chance 0.0130 | noise of real slow clues [0.0348 0.0364 0.0304] | smallest strength seen 4 times in 5 at the strict 99.6% level: 0.126, at 95%: 0.095

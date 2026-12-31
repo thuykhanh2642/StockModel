@@ -1,0 +1,30 @@
+sectors 0 unknown {'Financials': 56, 'Consumer Discretionary': 46, 'Information Technology': 40, 'Industrials': 38, 'Health Care': 28, 'Consumer Staples': 23, 'Utilities': 22, 'Materials': 14, 'Energy': 14, 'Telecommunications Services': 5}
+sectors 0 unknown {'Financials': 56, 'Consumer Discretionary': 46, 'Information Technology': 40, 'Industrials': 38, 'Health Care': 28, 'Consumer Staples': 23, 'Utilities': 22, 'Materials': 14, 'Energy': 14, 'Telecommunications Services': 5}
+sectors 0 unknown {'Financials': 56, 'Consumer Discretionary': 46, 'Information Technology': 40, 'Industrials': 38, 'Health Care': 28, 'Consumer Staples': 23, 'Utilities': 22, 'Materials': 14, 'Energy': 14, 'Telecommunications Services': 5}
+sectors 0 unknown {'Financials': 56, 'Consumer Discretionary': 46, 'Information Technology': 40, 'Industrials': 38, 'Health Care': 28, 'Consumer Staples': 23, 'Utilities': 22, 'Materials': 14, 'Energy': 14, 'Telecommunications Services': 5}
+sectors 0 unknown {'Financials': 56, 'Consumer Discretionary': 46, 'Information Technology': 40, 'Industrials': 38, 'Health Care': 28, 'Consumer Staples': 23, 'Utilities': 22, 'Materials': 14, 'Energy': 14, 'Telecommunications Services': 5}
+members with a score per day 279.0
+60 SESSIONS AHEAD (the test)
+  ALL SEVEN CLUES            -0.0056  95% [-0.0220,+0.0128]  99.7% [-0.0306,+0.0216]  years above 0: 4/13  without best year -0.0124
+  profitability              -0.0121  95% [-0.0392,+0.0160]  99.7% [-0.0529,+0.0289]  years above 0: 4/13  without best year -0.0189
+  cash backing               +0.0069  95% [-0.0127,+0.0245]  99.7% [-0.0237,+0.0333]  years above 0: 8/13  without best year +0.0006
+  low asset growth           -0.0100  95% [-0.0322,+0.0130]  99.7% [-0.0424,+0.0256]  years above 0: 4/13  without best year -0.0165
+  few new shares             +0.0062  95% [-0.0165,+0.0281]  99.7% [-0.0283,+0.0382]  years above 0: 7/13  without best year +0.0016
+  profit surprise            -0.0033  95% [-0.0194,+0.0133]  99.7% [-0.0268,+0.0216]  years above 0: 6/13  without best year -0.0071
+  sales surprise             +0.0094  95% [-0.0158,+0.0357]  99.7% [-0.0294,+0.0472]  years above 0: 7/13  without best year +0.0031
+  cheapness                  -0.0131  95% [-0.0347,+0.0089]  99.7% [-0.0455,+0.0194]  years above 0: 5/13  without best year -0.0194
+  without profitability      -0.0021  95% [-0.0202,+0.0172]  99.7% [-0.0306,+0.0266]  years above 0: 6/13  without best year -0.0072
+  without cash backing       -0.0090  95% [-0.0240,+0.0081]  99.7% [-0.0321,+0.0177]  years above 0: 5/13  without best year -0.0151
+  without low asset growth   -0.0018  95% [-0.0206,+0.0187]  99.7% [-0.0304,+0.0284]  years above 0: 5/13  without best year -0.0090
+  without few new shares     -0.0088  95% [-0.0269,+0.0118]  99.7% [-0.0356,+0.0220]  years above 0: 5/13  without best year -0.0159
+  without profit surprise    -0.0047  95% [-0.0221,+0.0139]  99.7% [-0.0307,+0.0229]  years above 0: 6/13  without best year -0.0117
+  without sales surprise     -0.0080  95% [-0.0261,+0.0096]  99.7% [-0.0356,+0.0183]  years above 0: 8/13  without best year -0.0135
+  without cheapness          -0.0012  95% [-0.0178,+0.0182]  99.7% [-0.0264,+0.0274]  years above 0: 7/13  without best year -0.0062
+  by year {2012: -0.008, 2013: -0.024, 2014: 0.036, 2015: -0.036, 2016: -0.043, 2017: 0.037, 2018: -0.007, 2019: -0.034, 2020: -0.011, 2021: 0.073, 2022: -0.006, 2023: 0.003, 2024: -0.068}
+  2012-17 -0.0063, 2018-24 -0.0050
+20 sessions
+  ALL SEVEN CLUES            +0.0007  95% [-0.0094,+0.0106]  99.7% [-0.0143,+0.0168]  years above 0: 5/13  without best year -0.0025
+5 sessions
+  ALL SEVEN CLUES            +0.0062  95% [+0.0005,+0.0120]  99.7% [-0.0024,+0.0149]  years above 0: 9/13  without best year +0.0047
+60 sessions, sector and market effects left in
+  ALL SEVEN CLUES            -0.0038  95% [-0.0264,+0.0205]  99.7% [-0.0400,+0.0307]  years above 0: 7/13  without best year -0.0122

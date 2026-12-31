@@ -1,0 +1,13 @@
+scored days 2511 stock-days 276030
+A: the app's inputs              rank corr +0.0204 AUC 0.5107 | minus A +0.0000 95% [+0.0000,+0.0000] 99.6% [+0.0000,+0.0000] better 0/10, without best year +0.0000
+B: with ratings                  rank corr +0.0204 AUC 0.5108 | minus A +0.0000 95% [-0.0029,+0.0027] 99.6% [-0.0041,+0.0039] better 6/10, without best year -0.0009
+B, ratings a day late            rank corr +0.0213 AUC 0.5115 | minus A +0.0009 95% [-0.0019,+0.0033] 99.6% [-0.0031,+0.0046] better 7/10, without best year +0.0002
+control: another stock's ratings rank corr +0.0199 AUC 0.5107 | minus A -0.0005 95% [-0.0028,+0.0026] 99.6% [-0.0041,+0.0038] better 5/10, without best year -0.0010
+planted 0.02                     rank corr +0.0246 AUC 0.5120 | minus A +0.0042 95% [+0.0023,+0.0059] 99.6% [+0.0015,+0.0067] better 9/10, without best year +0.0037
+planted 0.04                     rank corr +0.0367 AUC 0.5176 | minus A +0.0164 95% [+0.0136,+0.0199] 99.6% [+0.0122,+0.0213] better 10/10, without best year +0.0153
+ratings alone                    rank corr +0.0064 AUC 0.5044 | minus A -0.0139 95% [-0.0323,+0.0036] 99.6% [-0.0417,+0.0104] better 4/10, without best year -0.0195
+B minus A by year {2015: -0.0068, 2016: 0.003, 2017: 0.0028, 2018: 0.0054, 2019: 0.0001, 2020: -0.0024, 2021: 0.0081, 2022: -0.0033, 2023: 0.001, 2024: -0.0078}
+calls, A: the app's inputs      9.5% of days, right 52.92%, best simple rule reverse5 52.24%, edge +0.68 95% [-0.34,+1.71] 99.6% [-0.82,+2.24] years 6/10
+calls, B: with ratings          9.4% of days, right 52.91%, best simple rule reverse5 52.36%, edge +0.55 95% [-0.36,+1.45] 99.6% [-0.79,+1.92] years 7/10
+calls, B, ratings a day late    9.4% of days, right 53.11%, best simple rule reverse5 52.29%, edge +0.81 95% [-0.08,+1.76] 99.6% [-0.53,+2.21] years 7/10
+share of the model's splitting gain that goes to ratings: 15.9% (12 of 54 inputs = 22%) {'busy20': np.float32(1.8), 'tm20': np.float32(1.7), 'tm60': np.float32(1.7), 'lastr': np.float32(1.6), 'net60': np.float32(1.6), 'tn20': np.float32(1.6), 'tn60': np.float32(1.6), 'last': np.float32(1.4), 'busy5': np.float32(1.0), 'net20': np.float32(0.9), 'tn5': np.float32(0.6), 'net5': np.float32(0.2)}

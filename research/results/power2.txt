@@ -1,0 +1,3 @@
+ 5 sessions, 653 periods: noise as is 0.0088, effects removed 0.0059 (60 stocks 0.0073) -> 400 stocks about 0.0042 | strength needed, 95% level: 110 stocks 0.016, 400 stocks 0.012; strict level: 0.022, 0.016
+20 sessions, 163 periods: noise as is 0.0181, effects removed 0.0123 (60 stocks 0.0148) -> 400 stocks about 0.0096 | strength needed, 95% level: 110 stocks 0.034, 400 stocks 0.027; strict level: 0.046, 0.036
+60 sessions, 54 periods: noise as is 0.0300, effects removed 0.0200 (60 stocks 0.0249) -> 400 stocks about 0.0143 | strength needed, 95% level: 110 stocks 0.056, 400 stocks 0.040; strict level: 0.074, 0.053

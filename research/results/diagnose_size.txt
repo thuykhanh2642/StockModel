@@ -1,0 +1,12 @@
+tiny (1 split, 100 trees)   learned years: AUC 0.532 right 52.3% | new years: AUC 0.5067 right 50.18% | rank corr +0.0174 [+0.0065,+0.0277] vs ours [-0.0210,-0.0003] | calls 31783 right 52.86% simple 51.75%
+small (depth 2, 100)        learned years: AUC 0.549 right 53.4% | new years: AUC 0.5088 right 50.56% | rank corr +0.0236 [+0.0110,+0.0357] vs ours [-0.0110,+0.0033] | calls 31500 right 53.23% simple 52.58%
+OURS (depth 3, 300)         learned years: AUC 0.593 right 56.6% | new years: AUC 0.5115 right 50.89% | rank corr +0.0276 [+0.0144,+0.0410] vs ours [+0.0000,+0.0000] | calls 31924 right 52.88% simple 51.97%
+big (depth 5, 500)          learned years: AUC 0.700 right 64.5% | new years: AUC 0.5134 right 51.01% | rank corr +0.0279 [+0.0155,+0.0393] vs ours [-0.0076,+0.0073] | calls 31764 right 52.51% simple 51.77%
+huge (depth 8, 600)         learned years: AUC 0.924 right 84.5% | new years: AUC 0.5118 right 50.77% | rank corr +0.0232 [+0.0119,+0.0336] vs ours [-0.0150,+0.0056] | calls 33125 right 52.31% simple 51.73%
++48 richer features         learned years: AUC 0.602 right 57.3% | new years: AUC 0.5109 right 50.67% | rank corr +0.0242 [+0.0113,+0.0377] vs ours [-0.0086,+0.0022] | calls 32230 right 53.51% simple 52.31%
++48 richer +77 ranks        learned years: AUC 0.605 right 57.4% | new years: AUC 0.5125 right 50.83% | rank corr +0.0259 [+0.0144,+0.0375] vs ours [-0.0084,+0.0047] | calls 30886 right 53.06% simple 52.11%
+all 175, deeper (5, 400)    learned years: AUC 0.685 right 63.3% | new years: AUC 0.5133 right 50.79% | rank corr +0.0270 [+0.0148,+0.0395] vs ours [-0.0074,+0.0068] | calls 32116 right 52.93% simple 51.62%
+ours, 28 stocks             learned years: AUC 0.655 right 60.9% | new years: AUC 0.5074 right 50.54% | rank corr +0.0207 [+0.0104,+0.0306] vs ours [-0.0178,+0.0031] | calls 30307 right 51.69% simple 51.41%
+ours, 55 stocks             learned years: AUC 0.616 right 58.3% | new years: AUC 0.5116 right 50.74% | rank corr +0.0281 [+0.0166,+0.0396] vs ours [-0.0044,+0.0055] | calls 30071 right 52.21% simple 52.29%
+ours, last 4 years only     learned years: AUC 0.657 right 61.1% | new years: AUC 0.5093 right 50.59% | rank corr +0.0225 [+0.0076,+0.0372] vs ours [-0.0160,+0.0044] | calls 37118 right 51.66% simple 51.15%
+seconds 86

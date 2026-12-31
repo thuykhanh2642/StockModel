@@ -1,0 +1,10 @@
+
+5 days, UP?  rows 358125  simple rules: {'commoner': np.float64(55.21), 'trend20': np.float64(50.53), 'trend250': np.float64(52.7), 'reverse5': np.float64(50.09)} best: commoner
+logistic                 right 53.15%  simple 55.21%  edge -2.06 [95% -2.92,-1.17] [99.6% -3.35,-0.75]  years 2/13  w/o best -2.29  auc 0.5090  fail
+trees                    right 53.01%  simple 55.21%  edge -2.20 [95% -3.28,-1.17] [99.6% -3.82,-0.77]  years 1/13  w/o best -2.41  auc 0.5043  fail
+
+5 days, BEATS SPY?  rows 358125  simple rules: {'commoner': np.float64(49.77), 'trend20': np.float64(50.21), 'trend250': np.float64(50.7), 'reverse5': np.float64(50.2)} best: trend250
+logistic                 right 50.73%  simple 50.70%  edge +0.03 [95% -0.52,+0.58] [99.6% -0.74,+0.86]  years 8/13  w/o best -0.06  auc 0.5106  fail
+trees                    right 50.79%  simple 50.70%  edge +0.09 [95% -0.52,+0.69] [99.6% -0.84,+0.94]  years 6/13  w/o best -0.03  auc 0.5117  fail
+planted signal           right 51.98%  simple 50.70%  edge +1.28 [95% +0.68,+1.89] [99.6% +0.33,+2.15]  years 13/13  w/o best +1.15  auc 0.5278  PASS
+seconds 15

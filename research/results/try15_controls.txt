@@ -1,0 +1,2 @@
+planted 0.05 is read as 0.0438
+24 swaps within sector: average +0.0013, spread (sd) 0.0074, range -0.0115 to +0.0124

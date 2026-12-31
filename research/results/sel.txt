@@ -1,0 +1,15 @@
+all 50                   rank corr +0.0242 [+0.0107,+0.0384]  vs all 50: +0.0000 [+0.0000,+0.0000] better in 0/13  AUC 0.5123  right 50.94%
+fair: best 5             rank corr +0.0092 [-0.0034,+0.0206]  vs all 50: -0.0150 [-0.0269,-0.0040] better in 1/13  AUC 0.5066  right 50.56%
+fair: best 10            rank corr +0.0155 [+0.0034,+0.0275]  vs all 50: -0.0087 [-0.0192,+0.0009] better in 2/13  AUC 0.5084  right 50.62%
+fair: best 20            rank corr +0.0199 [+0.0082,+0.0325]  vs all 50: -0.0043 [-0.0113,+0.0037] better in 4/13  AUC 0.5108  right 50.79%
+7 from published work    rank corr +0.0133 [+0.0036,+0.0230]  vs all 50: -0.0109 [-0.0210,-0.0006] better in 2/13  AUC 0.5065  right 50.35%
+L1 logistic              rank corr +0.0125 [-0.0002,+0.0263]  vs all 50: -0.0117 [-0.0220,-0.0000] better in 6/13  AUC 0.5074  right 50.58%
+HINDSIGHT best 10        rank corr +0.0244 [+0.0124,+0.0364]  vs all 50: +0.0003 [-0.0069,+0.0069] better in 7/13  AUC 0.5148  right 50.99%
+random 10, eight draws:  rank corr [np.float64(0.0064), np.float64(0.0143), np.float64(0.009), np.float64(0.0154), np.float64(0.018), np.float64(0.0124), np.float64(0.0062), np.float64(0.0043)] mean 0.0107
+
+fair top 10: times picked of 13: [('x20', 10), ('x250', 10), ('react', 9), ('sec20', 9), ('sur', 9), ('near', 8), ('r250', 8), ('vol', 5), ('x5', 4), ('m5', 4), ('sec60', 4), ('m60', 4), ('tnx20', 4), ('r5', 3), ('hy60', 3), ('sec5', 3)]
+different features ever picked: 34 | junk picks in top 10: 3 of 130; by chance 11.8
+overlap of 2012 and 2024 lists: 3 of 10; by chance 1.8 | average overlap 4+ years apart: 4.07
+hindsight list: ['x250', 'react', 'near', 'sec20', 'insec5', 'sec60', 'sur', 'r250', 'tnx20', 'mvol']
+L1 kept: [16, 19, 18, 17, 20, 18, 19, 25, 24, 22, 25, 27, 0]
+seconds 88
