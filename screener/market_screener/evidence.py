@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel
 
+from market_screener.sources import link_host
+
 NewsFetcher = Callable[[str, int], list[dict]]
 
 # News gathered more than this long after the scan's prices may be missing items that
@@ -119,10 +121,16 @@ def _text(value, limit: int) -> str:
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
 
 
-def _parse(raw) -> dict | None:
-    """One report, or None for an ad. ValueError when its date cannot be read.
+def _part(value) -> dict:
+    """A nested part of a report, or an empty one when it is missing or wrongly shaped."""
+    return value if isinstance(value, dict) else {}
 
-    The title or url is empty when it is missing or not safe to link to.
+
+def _parse(raw) -> dict | None:
+    """One report, or None for an ad. ValueError or OverflowError when its date cannot be read.
+
+    The title or url is empty when it is missing or not safe to link to. Other details that are
+    wrongly shaped are left out, as the report is still usable without them.
     """
     if not isinstance(raw, dict):
         raise ValueError("not a report")
@@ -130,20 +138,22 @@ def _parse(raw) -> dict | None:
     if content.get("contentType") not in (None, "STORY", "VIDEO"):
         return None
     title = _text(content.get("title"), 300)
-    url = ((content.get("canonicalUrl") or {}).get("url") or "").strip()
+    url = _part(content.get("canonicalUrl")).get("url")
+    url = url.strip() if isinstance(url, str) else ""
     published = datetime.fromisoformat(str(content.get("pubDate")).replace("Z", "+00:00"))
     if published.tzinfo is None:
         raise ValueError("no time zone")
+    listed = _part(content.get("finance")).get("stockTickers")
     tickers = [
         item["symbol"]
-        for item in ((content.get("finance") or {}).get("stockTickers") or [])
+        for item in (listed if isinstance(listed, list) else [])
         if isinstance(item, dict) and isinstance(item.get("symbol"), str)
     ]
     return {
         "title": title,
         "summary": _text(content.get("summary") or content.get("description"), 600),
-        "publisher": _text((content.get("provider") or {}).get("displayName"), 100),
-        "url": url if url.startswith("https://") else "",
+        "publisher": _text(_part(content.get("provider")).get("displayName"), 100),
+        "url": url if url.startswith("https://") and link_host(url) else "",
         "published_at": published.astimezone(UTC),
         "tickers": tickers,
     }
@@ -180,7 +190,7 @@ def gather_evidence(
     for raw in raw_items:
         try:
             item = _parse(raw)
-        except ValueError:
+        except (ValueError, OverflowError):
             unread = True
             continue
         if item and cutoff <= item["published_at"] <= end:

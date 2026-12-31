@@ -12,28 +12,39 @@ import hashlib
 import json
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as clock
 from enum import StrEnum
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx
 
+from market_screener.diagnostics import NEW_YORK
 from market_screener.settings import data_directory
+from market_screener.sources import link_host
 
 SEARCH_URL = "https://api.firecrawl.dev/v2/search"
 CREDITS_URL = "https://api.firecrawl.dev/v2/team/credit-usage"
 CREDITS_PER_SEARCH = 2  # 2 credits per 10 results, rounded up; we ask for at most 10
 CACHE_SECONDS = 30 * 60
-AGO = re.compile(r"(\d{1,4}|an?) (minute|hour|day|week|month|year)s? ago", re.IGNORECASE)
+AGO = re.compile(
+    r"(\d{1,4}|an?) (sec|second|min|minute|hr|hour|day|week|month|year)s? ago", re.IGNORECASE
+)
 AGO_UNITS = {
+    "sec": timedelta(seconds=1),
+    "second": timedelta(seconds=1),
+    "min": timedelta(minutes=1),
     "minute": timedelta(minutes=1),
+    "hr": timedelta(hours=1),
     "hour": timedelta(hours=1),
     "day": timedelta(days=1),
     "week": timedelta(weeks=1),
     "month": timedelta(days=28),
     "year": timedelta(days=365),
 }
+AS_NEW_AS_THE_SEARCH = {"just now", "now", "moments ago", "today"}
+DATE_FORMATS = ("%Y-%m-%d", "%b %d, %Y", "%B %d, %Y")
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?=T)")  # the date in "2026-12-01T15:00:00Z"
 NAME_NOISE = re.compile(
     r"\s+(-\s+.*|common stock.*|class [a-z]\b.*|ordinary shares?.*|subordinate voting.*"
     r"|american depositary.*|units?\b.*|shares of beneficial.*)$",
@@ -180,21 +191,45 @@ class FirecrawlSearch:
         return int(value) if isinstance(value, int | float) else None
 
 
-def _newest(item: dict, searched_at: datetime) -> datetime:
-    """The latest moment a web result can have been published.
+def _calendar_day(text: str, searched_at: datetime) -> date | None:
+    """The day named by "Yesterday", "Dec 1, 2026", "2026-12-01" or a full ISO time."""
+    if text.lower() == "yesterday":
+        return searched_at.astimezone(NEW_YORK).date() - timedelta(days=1)
+    iso = ISO_DATE.match(text)
+    for form in DATE_FORMATS:
+        try:
+            return datetime.strptime(iso[0] if iso else text, form).date()
+        except ValueError:
+            continue
+    return None
 
-    Results give only words such as "3 hours ago". Without them, one can be as new as the search.
+
+def newest(item: dict, searched_at: datetime) -> datetime | None:
+    """The latest moment a web result can have been published, or None when it does not say.
+
+    Results give only words such as "3 hours ago", or a day, which counts to its last moment.
     """
-    ago = AGO.match(item["date_text"])
-    if not ago:
+    text = item["date_text"]
+    if text.lower() in AS_NEW_AS_THE_SEARCH:
         return searched_at
-    count = 1 if ago[1].lower() in ("a", "an") else int(ago[1])
-    return searched_at - count * AGO_UNITS[ago[2].lower()]
+    try:
+        if ago := AGO.match(text):
+            count = 1 if ago[1].lower() in ("a", "an") else int(ago[1])
+            return searched_at - count * AGO_UNITS[ago[2].lower()]
+        day = _calendar_day(text, searched_at)
+        # A day still to come is no date at all, though it can be tomorrow already in Asia.
+        if day is None or day > searched_at.astimezone(NEW_YORK).date() + timedelta(days=1):
+            return None
+        midnight = datetime.combine(day + timedelta(days=1), clock(0), tzinfo=NEW_YORK)
+        return min(midnight.astimezone(UTC), searched_at)
+    except OverflowError:  # "9999 years ago"
+        return datetime.min.replace(tzinfo=UTC)
 
 
 def out_by(item: dict, moment: datetime, searched_at: datetime) -> bool:
-    """Whether a web result was surely published by `moment`."""
-    return _newest(item, searched_at) <= moment
+    """Whether a web result was surely published by `moment`; never when its age is unknown."""
+    latest = newest(item, searched_at)
+    return latest is not None and latest <= moment
 
 
 def too_old(item: dict, start: datetime, searched_at: datetime) -> bool:
@@ -203,7 +238,8 @@ def too_old(item: dict, start: datetime, searched_at: datetime) -> bool:
     Firecrawl can search the last hour, day or week, but not 48 hours. "2 days ago" can mean
     anything from 48 to 72 hours, so it passes a limit of 48.
     """
-    return _newest(item, searched_at) < start
+    latest = newest(item, searched_at)
+    return latest is not None and latest < start
 
 
 def parse_search_items(raw: list[dict]) -> list[dict]:
@@ -212,13 +248,14 @@ def parse_search_items(raw: list[dict]) -> list[dict]:
     for item in raw:
         url = str(item.get("url") or "").strip()
         title = " ".join(str(item.get("title") or "").split())[:300]
-        if not title or not url.startswith("https://"):
+        host = link_host(url)
+        if not title or not url.startswith("https://") or not host:
             continue
         items.append(
             {
                 "title": title,
                 "summary": " ".join(str(item.get("snippet") or "").split())[:600],
-                "publisher": urlsplit(url).hostname or "",
+                "publisher": host,
                 "url": url,
                 "published_at": None,
                 "date_text": " ".join(str(item.get("date") or "").split())[:40],

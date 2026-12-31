@@ -17,9 +17,11 @@ from market_screener.websearch import (
     SearchError,
     SearchStatus,
     company_query,
+    newest,
     out_by,
     parse_search_items,
     time_filter,
+    too_old,
 )
 from tests.test_analysis import MOVE, FakeProvider, answer
 from tests.test_pipeline import news, row, scan_result
@@ -119,8 +121,19 @@ def test_parse_search_items():
         ("an hour ago", -60),
         ("2 minutes ago", -2),
         ("1 day ago", -24 * 60),
+        ("5 mins ago", -5),
+        ("2 hrs ago", -120),
+        ("30 seconds ago", -0.5),
         ("Just now", 0),  # could be as new as the search itself
-        ("", 0),
+        ("Today", 0),
+        ("Dec 2, 2026", 0),  # today
+        # Up to the last moment of that day in New York; the search is at 08:00 there.
+        ("Yesterday", -8 * 60),
+        ("Dec 1, 2026", -8 * 60),
+        ("December 1, 2026", -8 * 60),
+        ("2026-12-01", -8 * 60),
+        ("2026-12-01T15:00:00Z", -8 * 60),
+        ("Nov 20, 2026", -(11 * 24 + 8) * 60),
     ],
 )
 def test_a_web_result_counts_only_once_it_was_surely_out(date, surely_out_after):
@@ -128,6 +141,78 @@ def test_a_web_result_counts_only_once_it_was_surely_out(date, surely_out_after)
     moment = NOW + timedelta(minutes=surely_out_after)
     assert out_by(item, moment, searched_at=NOW)
     assert not out_by(item, moment - timedelta(seconds=1), searched_at=NOW)
+
+
+@pytest.mark.parametrize("date", ["", "Recently", "Feb 30, 2026", "20/11/2026", "Dec 20, 2026"])
+def test_a_web_result_of_unknown_age_never_counts(date):
+    item = parse_search_items([{**NEWS_ITEM, "date": date}])[0]
+    assert newest(item, NOW) is None
+    assert not out_by(item, NOW + timedelta(days=1), searched_at=NOW)
+
+
+def test_an_impossibly_old_web_result_is_just_old():
+    item = parse_search_items([{**NEWS_ITEM, "date": "9999 years ago"}])[0]
+    assert too_old(item, NOW - timedelta(days=7), searched_at=NOW)
+
+
+def cached_dates(tmp_path, monkeypatch, *dates, hours=48):
+    """What is kept of an answer Firecrawl gave 20 minutes ago, before the scan's price."""
+    items = [
+        {**NEWS_ITEM, "date": date, "url": f"https://wire.example/{n}"}
+        for n, date in enumerate(dates)
+    ]
+    search, _ = searcher(tmp_path / "cache", ok(items))
+    search.search("NONEWS", "NONEWS Inc.", hours)
+    file = next((tmp_path / "cache").glob("*.json"))
+    os.utime(file, (time.time() - 20 * 60,) * 2)
+    monkeypatch.setattr(pipeline, "utcnow", lambda: NOW)
+    stock = row("NONEWS", 12.0)
+    scan_id = save_scan(scan_result(stock), tmp_path)
+    settings = Settings(news_lookback_hours=hours)
+    return pipeline.collect_evidence(scan_id, [stock], settings, tmp_path, news, search)[0]
+
+
+def test_dates_in_a_cached_answer_are_held_to_the_lookback(tmp_path, monkeypatch):
+    dates = ["Nov 20, 2026", "Nov 29, 2026", "Dec 1, 2026", "Yesterday", "", "Recently"]
+    evidence = cached_dates(tmp_path, monkeypatch, *dates)
+    assert [item.date_text for item in evidence.items] == ["Dec 1, 2026", "Yesterday"]
+    assert evidence.complete and evidence.web_search == "searched"
+
+
+@pytest.mark.parametrize(
+    "dates, status",
+    [
+        (["Nov 20, 2026", "6 days ago"], "searched"),  # surely too old: nothing was found
+        (["Nov 20, 2026", "Recently"], "gave no clear answer"),  # one may be from the window
+    ],
+)
+def test_only_results_of_unknown_age_are_not_no_news(tmp_path, monkeypatch, dates, status):
+    evidence = cached_dates(tmp_path, monkeypatch, *dates)
+    assert evidence.items == [] and evidence.web_search == status
+
+
+def test_a_malformed_web_link_costs_only_itself(tmp_path, monkeypatch):
+    bad = {**NEWS_ITEM, "url": "https://[bad/acme"}
+    result = scan_result(row("NONEWS", 12.0), row("BIG", 8.0))
+    scan_id = save_scan(result, tmp_path)
+    search, _ = searcher(tmp_path / "cache", ok([bad, NEWS_ITEM]))
+    monkeypatch.setattr(pipeline, "utcnow", lambda: NOW)
+    analyses = research_candidates(
+        scan_id, result, Settings(), FakeProvider(answer()), tmp_path, news=news, search=search
+    )
+    assert len(analyses) == 2
+    evidence = EvidenceSet.model_validate(scan_candidates(scan_id, tmp_path)[0]["evidence"])
+    assert [item.url for item in evidence.items] == [NEWS_ITEM["url"]]
+
+
+def test_a_malformed_web_link_is_not_no_news(tmp_path, monkeypatch):
+    bad = {**NEWS_ITEM, "url": "https://[bad/acme"}
+    search, _ = searcher(tmp_path / "cache", ok([bad, {**NEWS_ITEM, "date": "6 days ago"}]))
+    monkeypatch.setattr(pipeline, "utcnow", lambda: NOW)
+    stock = row("NONEWS", 12.0)
+    scan_id = save_scan(scan_result(stock), tmp_path)
+    evidence = pipeline.collect_evidence(scan_id, [stock], Settings(), tmp_path, news, search)[0]
+    assert evidence.items == [] and evidence.web_search == "gave no clear answer"
 
 
 def test_web_results_from_after_the_price_are_left_out(tmp_path, monkeypatch):
@@ -214,6 +299,8 @@ def test_a_cached_answer_that_was_already_out_is_kept(tmp_path, monkeypatch):
         {"success": True, "data": {"news": ["oops"]}},
         {"success": True, "data": {"news": [{"error": "x"}]}},
         {"success": True, "data": {"news": [{**NEWS_ITEM, "date": None}]}},
+        {"success": True, "data": {"news": [{**NEWS_ITEM, "date": "Recently"}]}},
+        {"success": True, "data": {"news": [{**NEWS_ITEM, "url": "https://[bad/acme"}]}},
     ],
 )
 def test_an_unclear_web_answer_is_not_no_news(tmp_path, monkeypatch, payload):

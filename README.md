@@ -3,7 +3,7 @@
 A local workspace for researching US stocks. It runs on your computer, in your browser.
 
 - **Charts:** daily prices with drawing tools and indicators, the expected range of the next close, and a trainable model of its direction.
-- **Movers:** a premarket scan of about 5,900 stocks, what may explain the biggest moves, a watchlist, and a warning when the whole market is moving.
+- **Movers:** a premarket scan of about 5,900 stocks, what may explain the biggest moves, a watchlist, and a warning when the whole market is moving. **Outcomes** shows what each mover did next.
 
 It is a research tool. It gives no buy or sell advice and places no orders.
 
@@ -29,7 +29,7 @@ Then open http://127.0.0.1:8000. Prices update when the page opens. Scans need p
 
 Each file explains its method and how it was tested.
 
-**Can direction be predicted at all?** Not with anything tried so far. Sixteen tries used prices, sectors, interest rates, insider trades, analyst ratings and company financials to look 5 to 60 trading days ahead, and all of them missed pass marks set beforehand. The rules, code and results are in [`research/`](research/README.md).
+**Can direction be predicted at all?** Not usefully with anything tried so far. Sixteen tries used prices, sectors, interest rates, insider trades, analyst ratings and company financials to look 5 to 60 trading days ahead, and all of them missed pass marks set beforehand. A seventeenth, ranking stocks by the next session from open to close, passed, but found nothing in its final check on reserved stocks in 2025–2026. The rules, code and results are in [`research/`](research/README.md).
 
 ### The real track record
 
@@ -39,7 +39,9 @@ Every forecast is written to `Forecasts/log.csv` before its outcome is known, an
 python record_forecasts.py
 ```
 
-The same run saves analysts' earnings and sales estimates to `Estimates/`, once a day, for about 180 stocks. Yahoo keeps only 90 days of them, so a missed day is hard to get back. No model uses them yet: they are being collected to test later. The folder is not in this repository. If you make it a private git repository of its own, with a remote, each run also commits and pushes it.
+The same run looks up what the premarket movers did next, for the Outcomes view: at the open, at the close, and one and five trading days later. A mover counts once a day, from its last scanned price before the open. Only finished days are recorded, and a recorded price is never changed. This describes the past: nothing in it was tested as a forecast, and it needs about 40 days of scans before a pattern means much.
+
+The same run also saves analysts' earnings and sales estimates to `Estimates/`, once a day, for about 180 stocks. Yahoo keeps only 90 days of them, so a missed day is hard to get back. No model uses them yet: they are being collected to test later. The folder is not in this repository. If you make it a private git repository of its own, with a remote, each run also commits and pushes it.
 
 ## Layout
 
@@ -52,14 +54,15 @@ The same run saves analysts' earnings and sales estimates to `Estimates/`, once 
 | `forecasts.py`, `record_forecasts.py` | The record of forecasts and how they did |
 | `Features.py`, `model_utils.py`, `main_training.py` | The direction model |
 | `beat_market.py` | The 5-day call against the market. `python beat_market.py` trains it; the scheduled recorder does so each January |
+| `outcomes.py` | What each premarket mover did next, for the Outcomes view |
 | `estimates.py` | Saves analysts' estimates every day, for a later test |
 | `Backup/`, `Earnings/`, `Forecasts/`, `saved_models/`, `ResultsCSV/` | Saved data, forecasts and models |
 | `screener/` | The premarket screener. The Movers page uses its code, and it still runs as its own app: see `screener/README.md` |
-| `research/` | The 16 direction tests: rules, code and results. The app does not use it |
+| `research/` | The 17 direction tests: rules, code and results. The app does not use it |
 | `PRODUCT.md`, `DESIGN.md` | What the app is for, and how it should look |
 | `prototype.py` | The original dashboard: `streamlit run prototype.py` |
 
-Scans, the watchlist and scan settings are kept in `%LOCALAPPDATA%\MarketScreener`, outside this folder.
+Scans, what followed them, the watchlist and scan settings are kept in `%LOCALAPPDATA%\MarketScreener`, outside this folder.
 
 ## Tests
 

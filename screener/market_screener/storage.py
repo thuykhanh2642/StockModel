@@ -126,6 +126,15 @@ def scan_candidates(scan_id: int, directory: Path | None = None) -> list[dict]:
     ]
 
 
+def all_candidates(directory: Path | None = None) -> list[tuple[int, dict, dict | None]]:
+    """Every saved mover of every scan, oldest scan first: the scan, the quote and the write-up."""
+    with _db(directory) as connection:
+        rows = connection.execute(
+            "SELECT scan_id, quote, analysis FROM candidates ORDER BY scan_id, rank"
+        ).fetchall()
+    return [(i, json.loads(q), json.loads(a) if a else None) for i, q, a in rows]
+
+
 def set_scan_research(scan_id: int, status: str, directory: Path | None = None) -> None:
     """Record how a scan's write-ups went: off, running, complete, stopped, skipped: why."""
     with _db(directory) as connection, connection:

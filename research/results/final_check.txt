@@ -1,0 +1,24 @@
+rules 0379d6793c8fd61f
+
+THE RESERVED STOCKS
+   59 stocks, 499 days, 29441 forecasts, 2025-01-02 to 2026-12-29
+   rank correlation -0.0016 [95% -0.0180, +0.0148], by year {2025: -0.003, 2026: -0.0003}
+   simple rule -0.0161, the model better by +0.0144 [95% -0.0066, +0.0330]
+   best tenth minus worst tenth, open to close: +1.2 hundredths of a percent a day [95% -14.2, +16.7]
+   best tenth minus worst tenth, close to close: +11.2 hundredths of a percent a day [95% -10.0, +32.5]
+   overnight before it: rank correlation +0.0098
+   right on beating SPY 50.64%, always 'lags' 50.22%
+      NO  rank correlation above 0, whole 95% interval
+      yes better than the simple rule
+      yes best tenth beats worst tenth
+   RESULT: NOT CONFIRMED | weaker than 2012-2024: yes
+
+for understanding only: the same forecasts on the 110 used stocks
+   110 stocks, 499 days, 54890 forecasts, 2025-01-02 to 2026-12-29
+   rank correlation +0.0128 [95% -0.0020, +0.0286], by year {2025: 0.0026, 2026: 0.023}
+   simple rule +0.0022, the model better by +0.0105 [95% -0.0063, +0.0264]
+   best tenth minus worst tenth, open to close: +8.9 hundredths of a percent a day [95% -3.4, +22.4]
+   best tenth minus worst tenth, close to close: +12.1 hundredths of a percent a day [95% -7.5, +33.3]
+   overnight before it: rank correlation +0.0107
+   right on beating SPY 50.81%, always 'lags' 50.44%
+seconds 48

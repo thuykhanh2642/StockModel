@@ -188,5 +188,9 @@ def check_market(
         range_used=round(used, 3),
     )
     if check.warning:
-        check.headlines, check.headlines_complete = market_headlines(result.finished_at, news)
+        try:
+            check.headlines, check.headlines_complete = market_headlines(result.finished_at, news)
+        except Exception:
+            # The scan is saved after this check, so no headline may cost the scan.
+            check.headlines_complete = False
     return check

@@ -192,7 +192,10 @@ def classify(
         return row
     row.gap_pct = (price / row.previous_close - 1) * 100
     age = (now - stamp).total_seconds()
-    row.status = Status.FRESH if -60 <= age <= freshness_minutes * 60 else Status.STALE
+    # Once the market opens, the last premarket price is out of date however recent it is.
+    opened = now.astimezone(NEW_YORK).time() >= clock(9, 30)
+    fresh = not opened and -60 <= age <= freshness_minutes * 60
+    row.status = Status.FRESH if fresh else Status.STALE
     return row
 
 

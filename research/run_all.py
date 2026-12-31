@@ -27,6 +27,8 @@ GROUPS = [
     [("ratings_report",), ("try15",)],
     [("try15_controls",), ("try15_sanity",)],
     [("try16",)],
+    [("try17",)],
+    [("try17_doubts",)],
 ]
 CHECKS = {"insiders", "parse", "parse_hand", "ratings_hand", "build", "build_rich", "ratings_check", "fin_check", "try14"}
 QUIET = {**os.environ, "PYTHONWARNINGS": "ignore"}  # library warnings would print this PC's folders into the results

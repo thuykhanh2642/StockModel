@@ -1,9 +1,10 @@
 // Premarket movers: scans, the morning market warning, the watchlist and write-ups.
 import { api, el, openStock } from './app.js';
 import { signed } from './chart-kit.js';
+import { loadOutcomes, outcomesView, shortDay } from './outcomes.js';
 
 const root = document.getElementById('movers');
-let state = null, shown = null, picked = null, timer = null, message = '', editing = false;
+let state = null, shown = null, picked = null, timer = null, message = '', editing = false, view = 'scans';
 let changed = () => {}; // tells the chart page when the newest scan changes
 
 const eastern = (t, options) => new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', ...options }).format(new Date(t));
@@ -34,8 +35,22 @@ export async function loadMovers(onChange) {
 }
 export function showMover(symbol) {
   shown = null;
+  view = 'scans';
   picked = symbol.replace('.', '-');
   return loadMovers();
+}
+
+function showScan(id, symbol) {
+  shown = id;
+  picked = symbol;
+  view = 'scans';
+  root.scrollTo?.(0, 0);
+  return loadMovers();
+}
+function showView(name) {
+  view = name;
+  render();
+  if (name === 'outcomes') loadOutcomes(() => { if (view === 'outcomes') render(); });
 }
 
 async function poll() {
@@ -72,7 +87,8 @@ function render() {
   const focus = document.activeElement?.closest('#movers [data-key]')?.dataset.key;
   root.replaceChildren(...[
     header(), el('div', { id: 'job', role: 'status' }), message && el('p', { class: 'warn', role: 'alert' }, message),
-    ...(scan ? [
+    missedScan(),
+    ...(view === 'outcomes' ? outcomesView(render, showScan) : scan ? [
       warning(scan), conditions(scan),
       el('div', { class: 'mv-grid' },
         el('div', {}, moversTable(scan), watchlist(scan)),
@@ -89,11 +105,12 @@ function render() {
 function header() {
   const pick = el('select', { 'aria-label': 'Scan to show', 'data-key': 'scans', onchange: (e) => { shown = Number(e.target.value); picked = null; loadMovers(); } },
     ...state.scans.map((s) => el('option', { value: s.id, selected: s.id === state.scan?.id }, `${when(s.started_at)}: ${s.movers} mover${s.movers === 1 ? '' : 's'}`)));
+  const tab = (name, label) => el('button', { 'aria-pressed': String(view === name), 'data-key': `view-${name}`, onclick: () => showView(name) }, label);
   return el('header', { class: 'mv-head' },
-    el('div', {}, el('h2', {}, 'Premarket movers'),
-      el('p', { class: 'quiet' }, state.open ? 'Premarket is open until 09:30 New York time.' : 'Premarket is closed. Prices are fresh from 04:00 to 09:30 New York time on weekdays.')),
+    el('div', {}, el('div', { class: 'mv-name' }, el('h2', {}, 'Premarket movers'), el('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, tab('scans', 'Scans'), tab('outcomes', 'Outcomes'))),
+      el('p', { class: 'quiet' }, view === 'outcomes' ? 'What each mover did after the scan. It describes the past and is not a forecast.' : state.open ? 'Premarket is open until 09:30 New York time.' : 'Premarket is closed. Prices are fresh from 04:00 to 09:30 New York time on weekdays.')),
     el('div', { class: 'mv-actions' },
-      state.scans.length ? pick : '',
+      state.scans.length && view === 'scans' ? pick : '',
       el('button', { class: 'secondary', popovertarget: 'scan-settings', 'data-key': 'settings' }, 'Scan settings'),
       el('button', { class: 'secondary', popovertarget: 'connections', 'data-key': 'connections' }, 'Connections'),
       el('button', { class: 'primary', disabled: running(), 'data-key': 'run', onclick: () => act('movers/scan') }, running() ? 'Working' : 'Run scan')));
@@ -111,6 +128,13 @@ function renderJob() {
     el('p', {}, `${job.stage}${job.total ? `, ${job.done} of ${job.total}` : ''}`),
     el('div', { class: `bar${job.total ? '' : ' open'}` }, fill),
     ...job.recent.slice(0, 1).map((line) => el('p', { class: 'quiet' }, line)));
+}
+
+/** A scan only runs when this computer is on, or asleep and allowed to wake. */
+function missedScan() {
+  if (!state.missed) return null;
+  const today = state.missed === state.today;
+  return el('p', { class: 'warn' }, `No scan ran before the open ${today ? 'today' : `on ${shortDay(state.missed)}`}, so ${today ? 'today' : 'that day'} has no movers. Scheduled scans need this computer on, or asleep rather than shut down.`);
 }
 
 function warning(scan) {

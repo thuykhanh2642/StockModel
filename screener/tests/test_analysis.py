@@ -160,6 +160,38 @@ def test_reports_that_cannot_be_read_are_not_no_news(raw, complete):
     assert result.complete and [item.title for item in result.items] == ["fine"]
 
 
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"provider": "Wire"},
+        {"finance": "ACME"},
+        {"finance": {"stockTickers": 5}},
+    ],
+)
+def test_a_wrongly_shaped_detail_does_not_lose_the_report(wrong):
+    raw = [story("fine", 1, **wrong)]
+    result = gather_evidence("ACME", 24, fetch=lambda s, c: raw, now=NOW)
+    assert result.complete and [item.title for item in result.items] == ["fine"]
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"canonicalUrl": "https://news.example/a"},
+        {"canonicalUrl": {"url": 5}},
+        {"canonicalUrl": {"url": "https://[bad/a"}},  # not an address; it cannot be opened
+        {"canonicalUrl": {"url": "https://"}},
+        {"pubDate": "0001-01-01T00:00:00+23:00"},  # before the first date Python can hold
+    ],
+)
+def test_a_malformed_report_costs_only_itself(wrong):
+    bad = story("bad", 1, **wrong)
+    result = gather_evidence("ACME", 24, fetch=lambda s, c: [bad, story("fine", 2)], now=NOW)
+    assert result.complete and [item.title for item in result.items] == ["fine"]
+    result = gather_evidence("ACME", 24, fetch=lambda s, c: [bad], now=NOW)
+    assert result.items == [] and not result.complete
+
+
 def test_a_conflict_needs_two_reports():
     reply = answer(outcome="conflicting_evidence", citations=["E1", "E1"])
     result = analyze(MOVE, evidence("guidance raised", "guidance cut"), FakeProvider(reply))

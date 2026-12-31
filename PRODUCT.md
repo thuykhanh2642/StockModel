@@ -32,6 +32,8 @@ One app with two pages. **Charts** shows how a stock is doing, how far its next 
 - Two experiments on direction: a random forest per stock for the next day, and one shared XGBoost model for beating the market over 5 days, which mostly says "no call".
 - Warnings when the whole market is in trouble or has moved sharply before the open.
 - Every forecast is logged before its outcome is known. One that finishes after its deadline is refused.
+- Movers has two views: each scan, and Outcomes, which records what every mover did next. Outcomes describes the past and must not read as a forecast.
+- The page warns when the latest trading day had no scan before the open.
 - The Movers page uses the screener's code in `screener/`, which also still runs as its own app.
 - No order entry and no broker.
 

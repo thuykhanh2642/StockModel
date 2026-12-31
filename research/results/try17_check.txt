@@ -1,0 +1,8 @@
+rules b7e749541a921dd0
+110 stocks, 51 inputs, 542455 rows, 358565 scored, 2004-12-30 to 2024-12-31
+cut at 2015-03-31: 108 stocks, 51 inputs, largest difference 5.9e-03 (breadth), gaps differ 0
+cut at 2020-03-16: 109 stocks, 51 inputs, largest difference 5.0e-08 (insec1), gaps differ 0
+planted 0                                      -0.0004 [95% -0.0032, +0.0024] [99.7% -0.0047, +0.0038]  years 6/13  w/o best -0.0012
+planted 0.01                                   +0.0039 [95% +0.0010, +0.0069] [99.7% -0.0005, +0.0085]  years 11/13  w/o best +0.0031
+planted 0.02                                   +0.0144 [95% +0.0112, +0.0176] [99.7% +0.0094, +0.0191]  years 13/13  w/o best +0.0135
+seconds 78

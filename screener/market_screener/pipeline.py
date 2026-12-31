@@ -34,6 +34,7 @@ from market_screener.websearch import (
     FirecrawlSearch,
     SearchError,
     SearchStatus,
+    newest,
     out_by,
     parse_search_items,
     too_old,
@@ -157,12 +158,17 @@ def collect_evidence(
             # "2 hours ago" counts from when Firecrawl answered, not from when its answer is reused.
             searched_at, status = utcnow() - search.age, SearchStatus.SEARCHED
             start = row.premarket_time - timedelta(hours=settings.news_lookback_hours)
+            found = parse_search_items(raw)
             items = [
                 item
-                for item in parse_search_items(raw)
+                for item in found
                 if out_by(item, row.premarket_time, searched_at)
                 and not too_old(item, start, searched_at)
             ]
+            # One nobody can read or date may be the news, so this is not "nothing found".
+            unread = len(found) < len(raw) or any(newest(i, searched_at) is None for i in found)
+            if not items and unread:
+                status = SearchStatus.UNCLEAR
         except SearchError as exc:
             items, status, searched_at = [], exc.status, None
         updated = add_web_results(evidence, items, status.value)

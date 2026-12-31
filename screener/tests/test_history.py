@@ -5,6 +5,7 @@ from streamlit.testing.v1 import AppTest
 
 from market_screener.diagnostics import DataCheck
 from market_screener.storage import (
+    all_candidates,
     delete_all_history,
     delete_data_checks,
     delete_scans,
@@ -52,6 +53,14 @@ def test_recent_scans_summarise_each_scan(tmp_path):
         "candidates": 2,
         "researched": 0,
     }
+
+
+def test_all_candidates_covers_every_scan_oldest_first(tmp_path):
+    first, second = seed(tmp_path)
+    found = [
+        (scan, quote["symbol"], analysis) for scan, quote, analysis in all_candidates(tmp_path)
+    ]
+    assert found == [(first, "AAA", None), (first, "BBB", None), (second, "CCC", None)]
 
 
 def test_delete_selected_scans_removes_candidates_and_file(tmp_path):

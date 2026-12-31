@@ -114,9 +114,12 @@ class SourceLabel(BaseModel):
     move_story: bool = False  # the headline explains a price move
 
 
-def _host(url: str) -> str:
-    host = (urlsplit(url).hostname or "").lower()
-    return host.removeprefix("www.")
+def link_host(url: str) -> str:
+    """The site a link points to, or "" when the link is malformed."""
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
 
 
 def kind_of(publisher: str, url: str = "") -> SourceKind:
@@ -125,7 +128,7 @@ def kind_of(publisher: str, url: str = "") -> SourceKind:
     Yahoo links all point at finance.yahoo.com, so the publisher decides first; web
     search results carry the host as their publisher.
     """
-    for text in (publisher.lower().strip(), _host(url)):
+    for text in (publisher.lower().strip(), link_host(url).removeprefix("www.")):
         if not text:
             continue
         for kind, names in PUBLISHERS.items():

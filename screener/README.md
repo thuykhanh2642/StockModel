@@ -32,7 +32,7 @@ uv run --frozen ruff check .
 uv run --frozen python launch.py --scan
 ```
 
-Scans about 5,900 US-listed company shares using batched Yahoo Finance quotes, prints coverage, timing, the gap cross-check, and candidates, and saves the full result as JSON under `scans/` in the data folder. The stock list comes from Nasdaq Trader's symbol directory, downloaded once per day. Run it during premarket (04:00–09:30 New York) to get candidates; outside premarket every stock reports no premarket price. On the morning of a stock split, Yahoo still gives the previous close from before the split, so the scan adjusts it and says so. A stock whose previous close cannot be squared with Yahoo's own percentage is left out and counted as "Previous close in doubt". Yahoo's quote endpoint is unofficial and may change or rate-limit.
+Scans about 5,900 US-listed company shares using batched Yahoo Finance quotes, prints coverage, timing, the gap cross-check, and candidates, and saves the full result as JSON under `scans/` in the data folder. The stock list comes from Nasdaq Trader's symbol directory, downloaded once per day. Run it during premarket (04:00–09:30 New York) to get candidates. A scan that finishes after the market opens lists no movers, even if its last premarket prices are only seconds old. On the morning of a stock split, Yahoo still gives the previous close from before the split, so the scan adjusts it and says so. A stock whose previous close cannot be squared with Yahoo's own percentage is left out and counted as "Previous close in doubt". Yahoo's quote endpoint is unofficial and may change or rate-limit.
 
 Add `--analyze` to research each candidate: recent Yahoo news is fetched, then a local Ollama model writes up each stock in rank order. Results print as each stock finishes and are saved to `history.sqlite3` (every scan's summary and candidates are saved there too). Use `--model NAME` when the model in Settings is not the installed name:
 
@@ -42,7 +42,7 @@ uv run --frozen python launch.py --scan --analyze --model qwen3.5-9b-lms:latest
 
 When a candidate has no Yahoo news, the research step searches recent news with Firecrawl if a Firecrawl key is saved in Connections (**Remember securely**). Each user needs their own free Firecrawl account. Searches cost about 2 credits each, are cached for 30 minutes, and stop at `web_search_max_credits` per scan (default 20). Without a key, such stocks are labelled "web search not set up"; a failed, capped or out-of-credits search is labelled research incomplete, never "no news".
 
-Only news that was out by the time of the scan's price is used. Web results give their age only roughly ("3 hours ago"), so one that may be newer than the price is left out, and so is one that is surely older than the news lookback. If Yahoo's news request fails and the web search finds nothing, the stock is labelled research incomplete.
+Only news that was out by the time of the scan's price is used. Web results give their age only roughly ("3 hours ago"), so one that may be newer than the price is left out, and so is one that is surely older than the news lookback or does not give a readable age. If nothing usable is left and some results could not be read, the stock is labelled research incomplete. If Yahoo's news request fails and the web search finds nothing, the stock is labelled research incomplete.
 
 ### Morning market warning
 

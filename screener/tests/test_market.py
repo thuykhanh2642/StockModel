@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from market_screener import pipeline
+from market_screener import market, pipeline
 from market_screener.diagnostics import NEW_YORK
 from market_screener.market import (
     COMPANIES,
@@ -101,6 +101,16 @@ def test_a_failed_news_search_keeps_the_warning():
         raise RuntimeError("down")
 
     check = check_market(morning(-4.0), history, broken)
+    assert check.warning and check.headlines == [] and not check.headlines_complete
+
+
+def test_a_failure_while_choosing_headlines_keeps_the_warning(monkeypatch):
+    def broken(now, news):
+        raise RuntimeError("unexpected")
+
+    # The scan is saved after this check, so an error here would lose the whole scan.
+    monkeypatch.setattr(market, "market_headlines", broken)
+    check = check_market(morning(-4.0), history)
     assert check.warning and check.headlines == [] and not check.headlines_complete
 
 

@@ -269,6 +269,16 @@ def test_a_move_of_exactly_the_minimum_counts(close, price, reaches):
     assert listed == reaches
 
 
+@pytest.mark.parametrize(
+    "now, status", [(at(9, 29), Status.FRESH), (at(9, 30), Status.STALE), (at(9, 34), Status.STALE)]
+)
+def test_premarket_prices_stop_counting_at_the_open(now, status):
+    raw = quote(preMarketTime=at(9, 29).timestamp())
+    row = classify(LISTING, raw, now, freshness_minutes=60, watched=True)
+    assert row.status == status and row.gap_pct == pytest.approx(10.0)
+    assert bool(rank([row], Settings())[0]) == (status == Status.FRESH)
+
+
 def test_run_scan_reports_failed_batches_and_missing_quotes():
     listings = [Listing(symbol=f"S{i}", name=f"Stock {i}", exchange="NYSE") for i in range(5)]
 

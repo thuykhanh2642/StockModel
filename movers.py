@@ -9,10 +9,13 @@ import re
 import sqlite3
 import sys
 from datetime import datetime
+from datetime import time as clock
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Header, HTTPException
+
+import pandas as pd
 
 import retrivingStock
 
@@ -73,6 +76,27 @@ def current_settings() -> "Settings":
         return load_settings()
     except (OSError, ValueError) as exc:
         raise HTTPException(500, "The screener's settings file could not be read.") from exc
+
+
+def new_york_now() -> datetime:
+    return datetime.now(NEW_YORK)
+
+
+def scanned_days(scans: list[dict]) -> set[str]:
+    """The days with a scan that found fresh prices before the open."""
+    started = [(datetime.fromisoformat(s["started_at"]).astimezone(NEW_YORK), s["fresh"]) for s in scans]
+    return {f"{at:%Y-%m-%d}" for at, fresh in started if fresh and summary.premarket_open(at)}
+
+
+def missed_days(scans: list[dict], now: datetime | None = None) -> list[str]:
+    """Trading days since the first scan whose premarket ended without one."""
+    done = scanned_days(scans)
+    if not done:
+        return []
+    now = now or new_york_now()
+    today = pd.Timestamp(f"{now:%Y-%m-%d}")
+    last = today if now.time() >= clock(9, 30) else today - pd.Timedelta(days=1)
+    return [day for day in retrivingStock.sessions(min(done), last).strftime("%Y-%m-%d") if day not in done]
 
 
 # ---------- what the page shows ----------
@@ -209,9 +233,14 @@ def movers(scan: int | None = None):
         view = scan_view(scans, chosen, settings) if chosen is not None else None
     except (OSError, sqlite3.Error, KeyError, ValueError) as exc:
         raise HTTPException(500, UNREADABLE) from exc
+    today = f"{new_york_now():%Y-%m-%d}"
+    missed = missed_days(scans)[-1:]
+    # Only a miss that nothing has followed: an old one cannot be put right.
+    latest = missed[0] if missed and missed[0] > max(scanned_days(scans)) else None
     return {
         "available": True,
         "open": summary.premarket_open(),
+        "missed": latest, "today": today,
         "job": job_state(),
         "scans": [{"id": s["id"], "started_at": s["started_at"], "movers": s["candidates"]} for s in scans],
         "scan": view,

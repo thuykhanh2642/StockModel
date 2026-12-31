@@ -1,0 +1,25 @@
+rules 7bea1c7fb0e49d0a
+60 companies, 90300 forecasts, earnings used for 60
+
+evening, all three (the one that counts): error -0.29% [95% -0.47%, -0.12%], better on 48 of 60
+   2021-2024 -0.25%, 2025-2026 -0.38%, by year {2021: '-0.29%', 2022: '-0.14%', 2023: '-0.21%', 2024: '-0.35%', 2025: '-0.31%', 2026: '-0.46%'}
+   inside 79.9% now, 80.0% new | worst: RMD +0.73%, best: DD -1.53%
+
+   NO  error falls by at least 0.3%, interval above 0
+   yes better on at least 36 of 60
+   yes better in both periods and 4 of 6 years
+   yes 78% to 82% inside
+   yes no company more than 5% worse
+RESULT: FAIL
+
+by size of company {'500': '-0.27%', '400': '-0.30%', '600': '-0.33%'}
+
+evening, volume alone (for understanding): error -0.15% [95% -0.28%, -0.03%], better on 42 of 60
+   2021-2024 -0.12%, 2025-2026 -0.22%, by year {2021: '-0.21%', 2022: '-0.01%', 2023: '-0.05%', 2024: '-0.21%', 2025: '-0.21%', 2026: '-0.24%'}
+   inside 79.9% now, 79.9% new | worst: MUR +0.47%, best: MO -1.08%
+
+morning, all three: error -0.17% [95% -0.36%, -0.02%], better on 43 of 60
+   2021-2024 -0.15%, 2025-2026 -0.23%, by year {2021: '-0.25%', 2022: '-0.12%', 2023: '-0.06%', 2024: '-0.17%', 2025: '-0.34%', 2026: '-0.11%'}
+   inside 80.1% now, 80.0% new | worst: BBT +0.42%, best: STWD -1.09%
+
+seconds 23

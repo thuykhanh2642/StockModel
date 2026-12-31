@@ -1,0 +1,22 @@
+Drawn 31 Dec 2026, after the rules and before any result.
+S&P 500: P O UHS RMD TXT DVA COO NCLH SRE PHM KMI TT DD WDC VRTX EFX LNT EME PEG MO CCL BG EQIX VMC TER BNY FISV CNP KKR LITE
+S&P 400: ENSG ASH HR CTRE LEA MIDD M HGV MUR STWD CMC SGI BRKR MSM SPXC
+S&P 600: BBT VVX SCSC ICHR PRK SKY GVA VECO FIBK PRDO AEO SAH CASH POWI UCB
+
+Passed over:
+CRWD: 76% of sessions, 7 early reports
+DASH: 61% of sessions, 0 early reports
+RKT: 64% of sessions, 2 early reports
+APP: 57% of sessions, 0 early reports
+ROIV: 61% of sessions, 0 early reports
+VICI: 90% of sessions, 12 early reports
+CXT: 100% of sessions, 0 early reports
+BILL: 71% of sessions, 4 early reports
+KD: 52% of sessions, 0 early reports
+DTM: 55% of sessions, 0 early reports
+IRDM: 0% of sessions, 0 early reports
+CWK: 84% of sessions, 10 early reports
+VSNT: 10% of sessions, 0 early reports
+HRMY: 64% of sessions, 1 early reports
+GTM: 66% of sessions, 2 early reports
+PPLI: 100% of sessions, 2 early reports

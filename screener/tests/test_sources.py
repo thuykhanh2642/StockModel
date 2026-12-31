@@ -21,6 +21,7 @@ from market_screener.sources import SourceKind, kind_of, label, support_note
         ("", "https://www.reuters.com/markets/acme", SourceKind.NEWS),
         ("Some Blog", "https://blog.example/acme", SourceKind.OTHER),
         ("", "", SourceKind.OTHER),
+        ("", "https://[bad/acme", SourceKind.OTHER),  # not an address
     ],
 )
 def test_kind_from_publisher_or_host(publisher, url, kind):

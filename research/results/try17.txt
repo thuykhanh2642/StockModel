@@ -1,0 +1,26 @@
+rules b7e749541a921dd0
+110 stocks, 51 inputs, 542455 rows, 358565 scored, 2004-12-30 to 2024-12-31
+
+rank correlation with the next session, open to close, against SPY
+simple rule: the opposite of today's move      +0.0092 [95% +0.0002, +0.0182] [99.7% -0.0044, +0.0231]  years 10/13  w/o best +0.0059
+all 51 inputs                                  +0.0252 [95% +0.0175, +0.0331] [99.7% +0.0136, +0.0371]  years 12/13  w/o best +0.0225
+the 42 old inputs                              +0.0243 [95% +0.0177, +0.0309] [99.7% +0.0144, +0.0343]  years 13/13  w/o best +0.0223
+the 9 new inputs                               +0.0120 [95% +0.0043, +0.0197] [99.7% +0.0004, +0.0237]  years 10/13  w/o best +0.0092
+all 51, better than the simple rule by         +0.0160 [95% +0.0060, +0.0263] [99.7% +0.0013, +0.0317]  years 11/13  w/o best +0.0134
+   yes above 0, whole 99.7% interval
+   yes better than the simple rule, whole 99.7% interval
+   yes better than it in 9 of 13 years, and without the best
+RESULT: PASS
+
+market context: all 51 better than the 42 by  +0.0010 [95% -0.0013, +0.0033] [99.7% -0.0024, +0.0045]  years 8/13  w/o best +0.0003
+   market context helps: no
+
+for understanding only, cannot pass
+by year, all 51: {2012: 0.034, 2013: 0.036, 2014: 0.027, 2015: 0.036, 2016: 0.016, 2017: 0.04, 2018: 0.037, 2019: 0.008, 2020: 0.057, 2021: 0.017, 2022: 0.002, 2023: -0.001, 2024: 0.019}
+   close alone, reversed                       +0.0024 [95% -0.0056, +0.0109] [99.7% -0.0099, +0.0154]  years 7/13  w/o best -0.0006
+   all 51, close to open                       -0.0270 [95% -0.0382, -0.0148] [99.7% -0.0442, -0.0085]  years 3/13  w/o best -0.0328
+   all 51, close to close                      +0.0137 [95% +0.0057, +0.0220] [99.7% +0.0020, +0.0262]  years 11/13  w/o best +0.0119
+   best 11 minus worst 11, open to close: +8.8 hundredths of a percent a day [95% +4.4, +13.4]
+   best 11 minus worst 11, close to close: +2.1 hundredths of a percent a day [95% -2.6, +6.8]
+   right on beating SPY: 50.79% of all days, 52.27% on the surest tenth; always 'lags' 50.35%
+seconds 155

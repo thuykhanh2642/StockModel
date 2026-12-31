@@ -1,0 +1,29 @@
+1. counted again: outcomes looked up stock by stock from the raw prices, correlation from scipy
+   +0.0252 over 3269 days, largest gap between the two sets of outcomes 0.0e+00
+
+2. Yahoo's opening prices
+   open equals the last close 0.22%, open outside the day's range 0.000%
+   without big jumps (0.5% of rows)            +0.0249 [95% +0.0172, +0.0329] [99.7% +0.0133, +0.0370]  years 12/13  w/o best +0.0223
+
+3. what it is
+   the model                                   +0.0252 [95% +0.0175, +0.0331] [99.7% +0.0136, +0.0371]  years 12/13  w/o best +0.0225
+   calm stocks first (low 60-day volatility)   +0.0090 [95% -0.0005, +0.0184] [99.7% -0.0055, +0.0237]  years 10/13  w/o best +0.0063
+   the same forecast, overnight before it      -0.0270 [95% -0.0382, -0.0148] [99.7% -0.0442, -0.0085]  years 3/13  w/o best -0.0328
+   calm stocks first, overnight                -0.0256 [95% -0.0372, -0.0137] [99.7% -0.0432, -0.0077]  years 2/13  w/o best -0.0325
+   only which stock it is (average forecast so far) +0.0073 [95% -0.0022, +0.0168] [99.7% -0.0068, +0.0223]  years 10/13  w/o best +0.0049
+   only today's change from that average       +0.0212 [95% +0.0151, +0.0276] [99.7% +0.0121, +0.0311]  years 13/13  w/o best +0.0187
+   with volatility and beta taken out          +0.0238 [95% +0.0176, +0.0299] [99.7% +0.0148, +0.0331]  years 12/13  w/o best +0.0215
+   rank correlation of the forecast with volatility -0.36 and with beta -0.36
+
+4. over time
+   2012-2016 +0.0297 [95% +0.0194, +0.0406]
+   2017-2021 +0.0318 [95% +0.0208, +0.0429]
+   2022-2024 +0.0067 [95% -0.0056, +0.0182]
+
+5. is it any use? hundredths of a percent a day, against SPY, before costs
+   open to close: best 11 +3.9 [+1.9, +6.0], worst 11 -4.9 [-8.4, -1.5] | since 2022: +0.0, -0.5
+   close to close: best 11 +2.3 [+0.1, +4.6], worst 11 +0.3 [-3.2, +3.8] | since 2022: +1.0, -1.0
+
+6. what one run on the 60 reserved stocks over 2025-2026 could see
+   60 of these stocks over 500 days: average +0.0241, from +0.0035 to +0.0366; interval above 0 in 78% of 40 draws
+seconds 11

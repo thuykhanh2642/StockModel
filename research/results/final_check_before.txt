@@ -1,0 +1,11 @@
+old rows found again: 100.00%
+lowest agreement between old and new inputs: {'breadth': 1.0, 'ig5': 1.0, 'sec1': 1.0, 'hy5': 1.0}
+2024 forecasts on the used stocks, old against new: correlation 0.9947
+   old: rank correlation in 2024 +0.0188
+   new: rank correlation in 2024 +0.0196
+
+reserved stocks with inputs: 59, missing ['EQR']
+evenings each: 499 to 499, gaps in prices 177, open outside the day's range 0, largest move 23% (EIX)
+
+how often mark 1 would be met, 60 used stocks over 498 days: {'2012-2024': '78%', '2022-2024': '0%'}
+seconds 32

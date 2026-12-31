@@ -1,4 +1,4 @@
-"""Update prices, record today's forecasts and save analysts' estimates without opening the page.
+"""Update prices, record today's forecasts, follow up the movers and save analysts' estimates, without the page.
 
     python record_forecasts.py
 
@@ -27,6 +27,7 @@ def main() -> None:
     import estimates
     import market
     import morning
+    import outcomes
     import server
 
     print(f"Started {datetime.now():%Y-%m-%d %H:%M}")
@@ -45,7 +46,10 @@ def main() -> None:
     recorded = attempt(lambda: server.record_forecasts(note=print), "Forecasts could not be recorded")
     if recorded is not None:
         print(f"{recorded} forecasts recorded in {server.forecasts.LOG.parent}")
-    # Last, so they never delay a forecast that has a deadline.
+    # From here on nothing has a deadline, so nothing below can delay a forecast.
+    followed = attempt(outcomes.record, "The movers could not be followed up")
+    if followed is not None:
+        print(f"{followed} movers followed up")
     saved = attempt(
         lambda: estimates.record(estimates.everyone(server.local_symbols()), morning.now_in_new_york, note=print),
         "Analysts' estimates could not be saved")
