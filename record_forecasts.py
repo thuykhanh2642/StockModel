@@ -40,6 +40,7 @@ def main() -> None:
         print(f"Analysts' estimates saved for {saved} more stocks")
     except Exception as exc:
         print(f"Analysts' estimates could not be saved: {type(exc).__name__}: {exc}")
+    print(estimates.back_up() or "Analysts' estimates have no backup")
 
 
 def open_log():

@@ -1,5 +1,6 @@
 """Saving analysts' estimates: nothing lost, nothing saved twice, and Yahoo left alone when it refuses."""
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -141,6 +142,47 @@ def test_it_covers_the_users_stocks_the_trained_ones_and_the_reserved_ones_once_
     assert len(estimates.RESERVED) == 60 and not set(estimates.RESERVED) & set(beat_market.COMPANIES)
 
 
+def git(folder, *words):
+    return subprocess.run(["git", "-C", str(folder), *words], capture_output=True, text=True, check=True).stdout.strip()
+
+
+@pytest.fixture
+def backed_up(tmp_path):
+    """The estimates folder as its own repository, with a copy elsewhere to push to."""
+    copy = tmp_path / "copy.git"
+    subprocess.run(["git", "init", "--quiet", "--bare", "--initial-branch=main", str(copy)], check=True)
+    estimates.FOLDER.mkdir()
+    git(estimates.FOLDER, "init", "--quiet", "--initial-branch=main")
+    for name, value in (("user.name", "Test"), ("user.email", "test@example.com"), ("push.autoSetupRemote", "true")):
+        git(estimates.FOLDER, "config", name, value)
+    git(estimates.FOLDER, "remote", "add", "origin", str(copy))
+    return copy
+
+
+def test_new_estimates_are_copied_to_the_backup(yahoo, backed_up):
+    estimates.record(["GOOG"], morning)
+    assert estimates.back_up() == "Estimates backed up"
+    assert git(backed_up, "show", "main:2026-12.csv").splitlines()[1].split(",")[2] == "GOOG"
+    estimates.back_up()  # nothing new: no empty commit
+    assert git(backed_up, "rev-list", "--count", "main") == "1"
+
+
+def test_a_failed_backup_is_reported_and_caught_up_later(yahoo, backed_up):
+    estimates.record(["GOOG"], morning)
+    away = backed_up.rename(backed_up.with_name("away.git"))
+    assert "could not be backed up" in estimates.back_up()
+    away.rename(backed_up)
+    assert estimates.back_up() == "Estimates backed up"
+    assert git(backed_up, "ls-tree", "--name-only", "main") == "2026-12.csv"
+
+
+def test_without_its_own_repository_nothing_is_committed_to_the_one_around_it(yahoo, tmp_path):
+    git(tmp_path, "init", "--quiet")
+    estimates.record(["GOOG"], morning)
+    assert estimates.back_up() is None
+    assert git(tmp_path, "status", "--porcelain") == "?? Estimates/"  # not even added
+
+
 @pytest.fixture
 def run(monkeypatch):
     """The scheduled run with everything but the estimates switched off."""
@@ -158,6 +200,13 @@ def test_the_scheduled_run_saves_estimates_after_the_forecasts(run, monkeypatch,
     record_forecasts.main()
     assert run[0] == "forecasts" and "GOGO" in run[1] and "PSA" in run[1]
     assert "170" in capsys.readouterr().out
+
+
+def test_the_scheduled_run_backs_up_even_when_saving_failed(run, monkeypatch, capsys):
+    monkeypatch.setattr(estimates, "record", lambda symbols, now, note: 1 / 0)
+    monkeypatch.setattr(estimates, "back_up", lambda: "Estimates backed up")
+    record_forecasts.main()
+    assert "Estimates backed up" in capsys.readouterr().out
 
 
 def test_trouble_with_estimates_does_not_break_the_run(run, monkeypatch, capsys):

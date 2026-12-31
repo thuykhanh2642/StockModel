@@ -13,9 +13,14 @@ Estimates/2026-12.csv holds December 2026, one row per stock, day and period:
 - made_at: New York time. A row says what was known then, not before
 - eps is the average estimate of profit per share, eps_7d what it was 7 days earlier, up_7d and down_7d how many
   analysts raised or cut theirs in the last 7 days
+
+The folder is not in the app's public repository. To back it up, make it a private repository of its own with a
+remote to push to: the scheduled recorder then commits and pushes after each run.
 """
 
 import csv
+import os
+import subprocess
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -112,8 +117,35 @@ def record(symbols: list[str], clock: Callable[[], datetime], note=lambda text: 
     return count
 
 
+def _git(*words: str) -> str:
+    quiet = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}  # nobody is there to answer
+    return subprocess.run(
+        ["git", "-C", str(FOLDER), *words], capture_output=True, text=True, check=True, timeout=120, env=quiet,
+        stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ).stdout.strip()
+
+
+def back_up() -> str | None:
+    """Commit and push the saved files, if Estimates/ is a repository of its own. Returns how it went.
+
+    A failed push is not lost: the next run pushes everything that is still missing.
+    """
+    if not (FOLDER / ".git").exists():  # git would look further up and find the app's own, public, repository
+        return None
+    try:
+        _git("add", "--all")
+        if _git("status", "--porcelain"):
+            _git("commit", "--quiet", "--message", "Save estimates")
+        _git("push", "--quiet")
+    except (OSError, subprocess.SubprocessError) as exc:
+        said = (getattr(exc, "stderr", None) or "").strip().splitlines()
+        return f"Estimates could not be backed up: {said[-1] if said else type(exc).__name__}"
+    return "Estimates backed up"
+
+
 if __name__ == "__main__":
     import morning
     import server
 
     print(f"Estimates saved for {record(everyone(server.local_symbols()), morning.now_in_new_york, print)} more stocks")
+    print(back_up() or "The estimates have no backup: see the top of this file")

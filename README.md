@@ -39,7 +39,7 @@ Every forecast is written to `Forecasts/log.csv` before its outcome is known, an
 python record_forecasts.py
 ```
 
-The same run saves analysts' earnings and sales estimates to `Estimates/`, once a day, for about 180 stocks. Yahoo keeps only 90 days of them, so a missed day is hard to get back. No model uses them yet: they are being collected to test later. The folder is not in git, so back it up yourself.
+The same run saves analysts' earnings and sales estimates to `Estimates/`, once a day, for about 180 stocks. Yahoo keeps only 90 days of them, so a missed day is hard to get back. No model uses them yet: they are being collected to test later. The folder is not in this repository. If you make it a private git repository of its own, with a remote, each run also commits and pushes it.
 
 ## Layout
 
