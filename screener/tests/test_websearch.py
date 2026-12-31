@@ -1,4 +1,6 @@
 import json
+import os
+import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -166,6 +168,75 @@ def test_web_results_older_than_the_lookback_are_left_out(tmp_path, monkeypatch,
     evidence = EvidenceSet.model_validate(scan_candidates(scan_id, tmp_path)[0]["evidence"])
     assert [item.date_text for item in evidence.items] == kept
     assert evidence.lookback_hours == hours  # so an old scan can still be checked
+
+
+@pytest.mark.parametrize("minutes, kept", [(0, ["2 hours ago"]), (29, [])])
+def test_the_age_of_a_cached_answer_counts(tmp_path, monkeypatch, minutes, kept):
+    items = [{**NEWS_ITEM, "date": "2 hours ago"}]
+    search, post = searcher(tmp_path / "cache", ok(items))
+    search.search("NONEWS", "NONEWS Inc.", 2)
+    file = next((tmp_path / "cache").glob("*.json"))
+    os.utime(file, (time.time() - 60 * minutes,) * 2)
+    monkeypatch.setattr(pipeline, "utcnow", lambda: NOW)
+    stock = row("NONEWS", 12.0)
+    scan_id = save_scan(scan_result(stock), tmp_path)
+    settings = Settings(news_lookback_hours=2)
+    evidence = pipeline.collect_evidence(scan_id, [stock], settings, tmp_path, news, search)[0]
+    assert len(post.bodies) == 1  # the second search came from the cache
+    assert [item.date_text for item in evidence.items] == kept
+    # The words are counted from when Firecrawl answered, so that moment is kept with them.
+    age = NOW - evidence.web_searched_at
+    assert timedelta(minutes=minutes) <= age < timedelta(minutes=minutes, seconds=30)
+
+
+def test_a_cached_answer_that_was_already_out_is_kept(tmp_path, monkeypatch):
+    # "Just now" 29 minutes ago is older than a price from one minute ago.
+    search, _ = searcher(tmp_path / "cache", ok([{**NEWS_ITEM, "date": "Just now"}]))
+    search.search("NONEWS", "NONEWS Inc.", 24)
+    file = next((tmp_path / "cache").glob("*.json"))
+    os.utime(file, (time.time() - 29 * 60,) * 2)
+    monkeypatch.setattr(pipeline, "utcnow", lambda: NOW)
+    stock = row("NONEWS", 12.0)
+    scan_id = save_scan(scan_result(stock), tmp_path)
+    evidence = pipeline.collect_evidence(scan_id, [stock], Settings(), tmp_path, news, search)[0]
+    assert [item.date_text for item in evidence.items] == ["Just now"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"success": True},  # Firecrawl's own code answers like this after an internal error
+        {"success": True, "data": {}},
+        {"success": True, "data": None},
+        {"success": True, "data": []},
+        {"success": True, "data": {"news": None}},
+        {"success": True, "data": {"news": "oops"}},
+        {"success": True, "data": {"news": ["oops"]}},
+        {"success": True, "data": {"news": [{"error": "x"}]}},
+        {"success": True, "data": {"news": [{**NEWS_ITEM, "date": None}]}},
+    ],
+)
+def test_an_unclear_web_answer_is_not_no_news(tmp_path, monkeypatch, payload):
+    result = scan_result(row("NONEWS", 12.0))
+    scan_id = save_scan(result, tmp_path)
+    search, _ = searcher(tmp_path / "cache", (200, payload))
+    monkeypatch.setattr(pipeline, "utcnow", lambda: NOW)
+    analysis = research_candidates(
+        scan_id, result, Settings(), FakeProvider(answer()), tmp_path, news=news, search=search
+    )[0]
+    assert analysis.outcome == Outcome.INCOMPLETE
+    assert analysis.problem == "No Yahoo news, and web search gave no clear answer"
+
+
+def test_a_web_search_that_found_nothing_says_so(tmp_path, monkeypatch):
+    result = scan_result(row("NONEWS", 12.0))
+    scan_id = save_scan(result, tmp_path)
+    search, _ = searcher(tmp_path / "cache", ok([]))
+    monkeypatch.setattr(pipeline, "utcnow", lambda: NOW)
+    analysis = research_candidates(
+        scan_id, result, Settings(), FakeProvider(answer()), tmp_path, news=news, search=search
+    )[0]
+    assert analysis.outcome == Outcome.NO_CATALYST
 
 
 def test_an_empty_web_search_does_not_hide_that_yahoo_failed():

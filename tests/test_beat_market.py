@@ -178,6 +178,11 @@ def test_page_state_without_a_model(tmp_path, monkeypatch):
     assert not state["trained"] and state["latest"] is None and state["tested_on"] and state["record"]["scored"] == 0
 
 
+def test_damaged_details_read_as_not_trained_on_the_page(ready):
+    (beat_market.MODEL_DIR / "beat_market.json").write_text('{"needed": 0.04}')
+    assert not server.beat_market_state("goog")["trained"]
+
+
 @pytest.mark.parametrize("latest, trained, times", [("2027-01-04", 2026, 1), ("2026-12-31", 2026, 0), ("2027-01-04", None, 0)])
 def test_it_retrains_once_each_january(monkeypatch, capsys, latest, trained, times):
     runs = []

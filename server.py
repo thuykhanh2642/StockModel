@@ -431,28 +431,28 @@ def model(symbol: str):
         return {"exists": False}
     try:
         metadata = load_training_metadata(symbol)
-    except (OSError, ValueError) as exc:
+        if not metadata or metadata.get("model_version") != MODEL_VERSION:
+            return {"exists": True, "outdated": True, "calls": [], "log": []}
+        trained_to = metadata["holdout_end_prediction_date"]
+        result = {
+            "exists": True,
+            "outdated": False,
+            "error": None,
+            "prediction": None,
+            "trained_to": trained_to,
+            "days_since": int((df["Date"] > pd.Timestamp(trained_to)).sum()),
+            "score": {
+                **score_against_baseline(metadata["confusion_matrix"]),
+                "auc": metadata["holdout_auc"],
+                "from": metadata["holdout_start_prediction_date"],
+                "to": trained_to,
+            },
+            "calls": read_calls(symbol),
+            "log": read_search_log(symbol),
+        }
+    except Exception as exc:  # cut off halfway, or a field missing
         print(f"{symbol}: the saved model's details could not be read: {type(exc).__name__}")
         return {"exists": True, "outdated": False, "error": UNREADABLE, "calls": [], "log": []}
-    if not metadata or metadata.get("model_version") != MODEL_VERSION:
-        return {"exists": True, "outdated": True, "calls": [], "log": []}
-    trained_to = metadata["holdout_end_prediction_date"]
-    result = {
-        "exists": True,
-        "outdated": False,
-        "error": None,
-        "prediction": None,
-        "trained_to": trained_to,
-        "days_since": int((df["Date"] > pd.Timestamp(trained_to)).sum()),
-        "score": {
-            **score_against_baseline(metadata["confusion_matrix"]),
-            "auc": metadata["holdout_auc"],
-            "from": metadata["holdout_start_prediction_date"],
-            "to": trained_to,
-        },
-        "calls": read_calls(symbol),
-        "log": read_search_log(symbol),
-    }
     try:
         result["prediction"] = predict_latest(symbol, df, metadata["feature_columns"])
     except IncompleteDay:  # training again would not help

@@ -230,6 +230,32 @@ def test_trouble_before_the_estimates_does_not_stop_them_or_the_backup(run, monk
     assert run == ([] if step == "record_forecasts" else ["forecasts"])
 
 
+@pytest.mark.parametrize("details", [
+    '{"needed": 0.04, "columns": ["r1"]}', '{"year": "2026", "needed": 0.04, "columns": ["r1"]}', '{"year": null}',
+    '{"year": 2026, "needed": "a lot", "columns": ["r1"]}', '{"year": 2026, "needed": 0.04}', "[1, 2]", "{",
+])
+def test_wrong_details_of_the_5_day_model_stop_nothing_else(tmp_path, monkeypatch, capsys, details):
+    monkeypatch.setattr(beat_market, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(beat_market, "train", lambda: 1 / 0)
+    monkeypatch.setattr(server, "local_symbols", lambda: [])
+    monkeypatch.setattr(server.market, "state", lambda: None)
+    monkeypatch.setattr(server, "record_forecasts", lambda note: 4)
+    monkeypatch.setattr(estimates, "record", lambda symbols, now, note: 170)
+    monkeypatch.setattr(estimates, "back_up", lambda: "Estimates backed up")
+    (tmp_path / "beat_market.json").write_text(details)
+    record_forecasts.main()
+    out = capsys.readouterr().out
+    assert "5-day model's details could not be read" in out and "retrained" not in out
+    assert "4 forecasts" in out and "170" in out and "Estimates backed up" in out
+
+
+def test_a_backup_that_breaks_is_reported(run, monkeypatch, capsys):
+    monkeypatch.setattr(estimates, "record", lambda symbols, now, note: 170)
+    monkeypatch.setattr(estimates, "back_up", lambda: 1 / 0)
+    record_forecasts.main()
+    assert "The estimates could not be backed up: ZeroDivisionError" in capsys.readouterr().out
+
+
 def test_trouble_with_estimates_does_not_break_the_run(run, monkeypatch, capsys):
     def broken(symbols, now, note):
         raise PermissionError("file is open elsewhere")

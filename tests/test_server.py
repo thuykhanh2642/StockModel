@@ -836,8 +836,9 @@ def test_trouble_in_the_morning_or_with_the_5_day_calls_keeps_the_evening_foreca
     assert recorded() == {(symbol, kind) for symbol in ("AMD", "GOOG") for kind in ("evening", "direction")}
 
 
-def test_the_page_is_told_when_a_model_file_is_damaged(client):
-    Path("saved_models/GOOG_metadata.json").write_text('{"model_version": 2, "feat')
+@pytest.mark.parametrize("details", ['{"model_version": 2, "feat', '{"model_version": 2}', "[1, 2]"])
+def test_the_page_is_told_when_a_model_file_is_damaged(client, details):
+    Path("saved_models/GOOG_metadata.json").write_text(details)
     model = client.get("/api/model/GOOG").json()
     assert model["exists"] and "Train it again" in model["error"] and model["calls"] == model["log"] == []
 

@@ -121,6 +121,12 @@ NO_NEWS = '{"data": {"lightyearList": {"main": {"edges": [], "pageInfo": {"hasNe
         (200, '{"errors": [{"message": "INTERNAL_SERVER_ERROR"}], "data": null}', False),
         (200, '{"errors": [{"message": "x"}], "data": {"lightyearList": null}}', False),
         (200, "{}", False),
+        # Broken deeper inside
+        (200, '{"data": {"lightyearList": {"main": null}}}', False),
+        (200, '{"data": {"lightyearList": {"main": {"edges": null}}}}', False),
+        (200, '{"data": {"lightyearList": {"other": 1}}}', False),
+        (200, '{"data": {"lightyearList": {"main": {"edges": [{"node": null}]}}}}', False),
+        (200, '{"data": {"tickerStream": {"stream": []}}}', True),  # as older yfinance asks for it
         (500, '{"error": "Too Many Requests"}', False),
         (502, "<html>oops</html>", False),
     ],
@@ -132,6 +138,26 @@ def test_yahoo_refusing_is_told_apart_from_no_news(monkeypatch, status, text, co
     monkeypatch.setattr(YfData, "post", lambda self, *args, **kwargs: Reply(status, text))
     result = gather_evidence("ACME", 24, now=NOW)
     assert result.complete == complete and result.items == []
+
+
+@pytest.mark.parametrize(
+    "raw, complete",
+    [
+        ({"error": "bad"}, False),
+        ("oops", False),
+        (story("no date", 1, pubDate=None), False),
+        (story("no link", 1, canonicalUrl=None), False),
+        (story("old without a link", 30, canonicalUrl=None), True),  # too old to matter
+        (story("old", 30), True),
+        (story("ad", 1, contentType="AD"), True),
+    ],
+)
+def test_reports_that_cannot_be_read_are_not_no_news(raw, complete):
+    result = gather_evidence("ACME", 24, fetch=lambda s, c: [raw], now=NOW)
+    assert result.items == [] and result.complete == complete
+    # One that can be read is still news.
+    result = gather_evidence("ACME", 24, fetch=lambda s, c: [raw, story("fine", 1)], now=NOW)
+    assert result.complete and [item.title for item in result.items] == ["fine"]
 
 
 def test_a_conflict_needs_two_reports():

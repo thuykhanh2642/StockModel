@@ -261,8 +261,15 @@ def train(year: int | None = None) -> dict:
 
 
 def about() -> dict | None:
+    """What is known about the trained model, or None before the first training. ValueError when its file is damaged."""
     path = MODEL_DIR / "beat_market.json"
-    return json.loads(path.read_text()) if path.exists() else None
+    if not path.exists():
+        return None
+    info = json.loads(path.read_text())
+    right = {"year": int, "needed": float, "columns": list}
+    if not isinstance(info, dict) or any(type(info.get(name)) is not kind for name, kind in right.items()):
+        raise ValueError(f"{path.name} is damaged. Run python beat_market.py to train the model again")
+    return info
 
 
 def load_models(info: dict) -> list:
@@ -369,7 +376,10 @@ def scorecard(prices, symbol: str) -> dict:
             won = np.where(rows["after"].map(ahead).astype(float) > 0, "beat", "lag")
             scored, hits, simple = scored + len(rows), hits + int((rows["call"] == won).sum()), simple + int((rows["simple"] == won).sum())
     own = log[log["symbol"] == symbol]
-    info = about()
+    try:
+        info = about()
+    except (OSError, ValueError):  # the page then says how to train it
+        info = None
     return {
         "trained": info is not None, "year": info and info["year"], "tested": TESTED,
         "tested_on": symbol in COMPANIES, "days": DAYS,

@@ -50,6 +50,9 @@ class SearchStatus(StrEnum):
     KEY_REJECTED = "key rejected"
     RATE_LIMITED = "rate limited"
     FAILED = "failed"
+    # No list of news, or one nobody can read. Firecrawl also answers without a list after an
+    # error of its own, so this cannot count as "nothing found".
+    UNCLEAR = "gave no clear answer"
     # Firecrawl only searches back from now, so long after a scan it would mix in news
     # published after the move; research is left incomplete instead.
     LATE = "skipped: too long after the scan"
@@ -61,6 +64,7 @@ SEARCH_FAILURES = {
     SearchStatus.KEY_REJECTED,
     SearchStatus.RATE_LIMITED,
     SearchStatus.FAILED,
+    SearchStatus.UNCLEAR,
     SearchStatus.LATE,
 }
 
@@ -97,6 +101,7 @@ class FirecrawlSearch:
         self._key = api_key
         self.max_credits = max_credits
         self.credits_used = 0
+        self.age = timedelta()  # how long ago Firecrawl gave the last answer: more than 0 if cached
         self.cache_dir = cache_dir or data_directory() / "websearch-cache"
         self._post = post or self._http_post
 
@@ -124,10 +129,14 @@ class FirecrawlSearch:
             "country": "US",
             "timeout": 25000,
         }
+        self.age = timedelta()
         cached = self._cache_path(body)
-        if cached.exists() and time.time() - cached.stat().st_mtime < CACHE_SECONDS:
+        seconds = time.time() - cached.stat().st_mtime if cached.exists() else CACHE_SECONDS
+        if seconds < CACHE_SECONDS:
             try:
-                return json.loads(cached.read_text("utf-8"))
+                items = json.loads(cached.read_text("utf-8"))
+                self.age = timedelta(seconds=max(0, seconds))
+                return items
             except ValueError:
                 cached.unlink(missing_ok=True)
         if self.max_credits == 0:
@@ -148,8 +157,13 @@ class FirecrawlSearch:
             raise SearchError(SearchStatus.FAILED)
         used = payload.get("creditsUsed")
         self.credits_used += used if isinstance(used, int) and used >= 0 else CREDITS_PER_SEARCH
-        data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-        items = [item for item in data.get("news") or [] if isinstance(item, dict)]
+        data = payload.get("data")
+        found = data.get("news") if isinstance(data, dict) else None
+        if not isinstance(found, list):
+            raise SearchError(SearchStatus.UNCLEAR)
+        items = [item for item in found if isinstance(item, dict)]
+        if found and not any(item["date_text"] for item in parse_search_items(items)):
+            raise SearchError(SearchStatus.UNCLEAR)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         cached.write_text(json.dumps(items), "utf-8")
         return items

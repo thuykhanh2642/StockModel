@@ -51,7 +51,9 @@ def main() -> None:
         "Analysts' estimates could not be saved")
     if saved is not None:
         print(f"Analysts' estimates saved for {saved} more stocks")
-    print(estimates.back_up() or "Analysts' estimates have no backup")
+    backup = attempt(lambda: estimates.back_up() or "Analysts' estimates have no backup", "The estimates could not be backed up")
+    if backup:
+        print(backup)
 
 
 def open_log():

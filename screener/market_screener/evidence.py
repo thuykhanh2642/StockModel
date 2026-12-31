@@ -33,6 +33,7 @@ class EvidenceSet(BaseModel):
     items: list[Evidence] = []
     web_search: str | None = None  # SearchStatus value when a web search was considered
     web_credits: int = 0
+    web_searched_at: datetime | None = None  # what "3 hours ago" in a web result counts from
     as_of: datetime | None = None  # the scan's price time; only news up to it is kept
     lookback_hours: int | None = None  # how far back news was accepted; older records lack it
 
@@ -65,24 +66,28 @@ def add_web_results(evidence: EvidenceSet, items: list[dict], status: str) -> Ev
 
 
 class _Watched:
-    """Yahoo's connection, noting whether every news answer was a real one.
+    """Yahoo's connection, noting whether every answer really said that there is no news.
 
-    yfinance turns an error or a broken answer into an empty list, which reads as "no news".
+    yfinance turns an error or a broken answer into an empty list, which reads the same.
     """
 
     def __init__(self, data) -> None:
-        self._data, self.sound = data, True
+        self._data, self.none = data, True
 
     def __getattr__(self, name: str):
         return getattr(self._data, name)
 
     def post(self, *args, **kwargs):
         response = self._data.post(*args, **kwargs)
-        self.sound = self.sound and _is_news(response)
+        self.none = self.none and _says_no_news(response)
         return response
 
 
-def _is_news(response) -> bool:
+# Where the list sits in the answers to yfinance's request: today's, and that of older versions.
+NEWS_LISTS = (("data", "lightyearList", "main", "edges"), ("data", "tickerStream", "stream"))
+
+
+def _says_no_news(response) -> bool:
     """A stock without news still gets a full answer, with an empty list deep inside."""
     try:
         answer = response.json()
@@ -90,8 +95,13 @@ def _is_news(response) -> bool:
         return False
     if response.status_code != 200 or not isinstance(answer, dict) or answer.get("errors"):
         return False
-    data = answer.get("data")
-    return isinstance(data, dict) and bool(data) and all(data.values())
+    for path in NEWS_LISTS:
+        part = answer
+        for key in path:
+            part = part.get(key) if isinstance(part, dict) else None
+        if part == []:
+            return True
+    return False
 
 
 def fetch_yahoo_news(symbol: str, count: int) -> list[dict]:
@@ -100,8 +110,8 @@ def fetch_yahoo_news(symbol: str, count: int) -> list[dict]:
     ticker = yf.Ticker(symbol)
     ticker._data = watched = _Watched(ticker._data)
     news = ticker.get_news(count=count) or []
-    if not news and not watched.sound:
-        raise ConnectionError("Yahoo did not answer with news")
+    if not news and not watched.none:
+        raise ConnectionError("Yahoo's answer had no news, and did not say that there is none")
     return news
 
 
@@ -109,18 +119,21 @@ def _text(value, limit: int) -> str:
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
 
 
-def _parse(raw: dict) -> dict | None:
+def _parse(raw) -> dict | None:
+    """One report, or None for an ad. ValueError when its date cannot be read.
+
+    The title or url is empty when it is missing or not safe to link to.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError("not a report")
     content = raw.get("content") if isinstance(raw.get("content"), dict) else raw
     if content.get("contentType") not in (None, "STORY", "VIDEO"):
         return None
     title = _text(content.get("title"), 300)
     url = ((content.get("canonicalUrl") or {}).get("url") or "").strip()
-    try:
-        published = datetime.fromisoformat(str(content.get("pubDate")).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if not title or not url.startswith("https://") or published.tzinfo is None:
-        return None
+    published = datetime.fromisoformat(str(content.get("pubDate")).replace("Z", "+00:00"))
+    if published.tzinfo is None:
+        raise ValueError("no time zone")
     tickers = [
         item["symbol"]
         for item in ((content.get("finance") or {}).get("stockTickers") or [])
@@ -130,7 +143,7 @@ def _parse(raw: dict) -> dict | None:
         "title": title,
         "summary": _text(content.get("summary") or content.get("description"), 600),
         "publisher": _text((content.get("provider") or {}).get("displayName"), 100),
-        "url": url,
+        "url": url if url.startswith("https://") else "",
         "published_at": published.astimezone(UTC),
         "tickers": tickers,
     }
@@ -163,13 +176,19 @@ def gather_evidence(
         return result
     cutoff = end - timedelta(hours=lookback_hours)
     seen: set[str] = set()
-    parsed = []
+    parsed, unread = [], False  # unread: a report that may be from the window, but is unusable
     for raw in raw_items:
-        item = _parse(raw) if isinstance(raw, dict) else None
+        try:
+            item = _parse(raw)
+        except ValueError:
+            unread = True
+            continue
         if item and cutoff <= item["published_at"] <= end:
-            if item["url"] not in seen:
+            if not item["title"] or not item["url"]:
+                unread = True
+            elif item["url"] not in seen:
                 seen.add(item["url"])
                 parsed.append(item)
     parsed.sort(key=lambda item: item["published_at"], reverse=True)
     items = [Evidence(id=f"E{i}", **item) for i, item in enumerate(parsed[:limit], 1)]
-    return result.model_copy(update={"complete": True, "items": items})
+    return result.model_copy(update={"complete": bool(items) or not unread, "items": items})

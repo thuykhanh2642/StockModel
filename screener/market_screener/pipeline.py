@@ -154,7 +154,8 @@ def collect_evidence(
         before = search.credits_used
         try:
             raw = search.search(row.symbol, row.name, settings.news_lookback_hours)
-            searched_at, status = utcnow(), SearchStatus.SEARCHED
+            # "2 hours ago" counts from when Firecrawl answered, not from when its answer is reused.
+            searched_at, status = utcnow() - search.age, SearchStatus.SEARCHED
             start = row.premarket_time - timedelta(hours=settings.news_lookback_hours)
             items = [
                 item
@@ -163,9 +164,11 @@ def collect_evidence(
                 and not too_old(item, start, searched_at)
             ]
         except SearchError as exc:
-            items, status = [], exc.status
+            items, status, searched_at = [], exc.status, None
         updated = add_web_results(evidence, items, status.value)
-        return updated.model_copy(update={"web_credits": search.credits_used - before})
+        return updated.model_copy(
+            update={"web_credits": search.credits_used - before, "web_searched_at": searched_at}
+        )
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         fetched = list(pool.map(yahoo, rows))
