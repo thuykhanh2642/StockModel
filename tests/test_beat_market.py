@@ -206,3 +206,59 @@ def test_a_saved_model_gives_the_same_chances(tmp_path, monkeypatch):
     for seed, model in enumerate(models):
         model.save_model(tmp_path / f"beat_market_2026_{seed}.json")
     assert np.allclose(beat_market.chances(beat_market.load_models({"year": 2026}), rows), beat_market.chances(models, rows))
+
+
+# ---------- when Yahoo refuses ----------
+
+def refuse(*args, **kwargs):
+    raise ConnectionError("HTTP 401")
+
+
+def test_a_refused_sector_is_not_saved_as_the_whole_market(tmp_path, monkeypatch):
+    monkeypatch.setattr(beat_market, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(beat_market, "details", refuse)
+    with pytest.raises(ConnectionError):
+        beat_market.sector_fund("GOOG")
+    assert not (tmp_path / "beat_market_sectors.json").exists()
+    answers = {"GOOG": {"sector": "Communication Services"}, "SPY": {}}
+    monkeypatch.setattr(beat_market, "details", lambda symbol, part: answers[symbol] if part == "assetProfile" else None)
+    assert (beat_market.sector_fund("GOOG"), beat_market.sector_fund("SPY")) == ("VOX", "SPY")
+
+
+def test_reports_that_could_not_be_read_are_not_a_stock_without_reports(monkeypatch):
+    monkeypatch.setattr(beat_market.earnings, "table", refuse)
+    with pytest.raises(ConnectionError):
+        beat_market.fetch_reports("GOOG")
+    monkeypatch.setattr(beat_market.earnings, "table", lambda symbol, limit: None)
+    assert beat_market.fetch_reports("SPY").empty
+
+
+def test_prices_that_could_not_be_read_stop_the_training(monkeypatch):
+    """Otherwise up to a tenth of the companies could be missing from the model for a whole year."""
+    asked = []
+
+    def download_many(symbols, **options):
+        asked.append(options)
+        return {"GOOG": walk(1), "SPY": walk(2)}, failed
+
+    monkeypatch.setattr(beat_market, "download_many", download_many)
+    failed = []
+    assert set(beat_market.fetch_prices(["GOOG", "GONE", "SPY"], "2024-01-01")) == {"GOOG", "SPY"}
+    assert asked[0]["auto_adjust"] is True and asked[0]["start"] == "2024-01-01"
+    failed = ["GONE"]
+    with pytest.raises(ConnectionError, match="GONE"):
+        beat_market.fetch_prices(["GOOG", "GONE", "SPY"], "2024-01-01")
+
+
+def test_a_refused_training_asks_with_a_new_key_and_keeps_last_years_model(tmp_path, monkeypatch):
+    keys = []
+    monkeypatch.setattr(beat_market, "MODEL_DIR", tmp_path)
+    (tmp_path / "beat_market.json").write_text('{"year": 2026}')
+    monkeypatch.setattr(beat_market, "COMPANIES", ["GOOG"])
+    monkeypatch.setattr(beat_market, "fetch_reports", refuse)
+    monkeypatch.setattr(beat_market, "fetch_sector_fund", lambda symbol: "XLK")
+    monkeypatch.setattr(beat_market, "new_key", lambda: keys.append(1))
+    monkeypatch.setattr(beat_market.time, "sleep", lambda seconds: None)
+    with pytest.raises(ConnectionError):
+        beat_market.train(2027)
+    assert len(keys) == 2 and (tmp_path / "beat_market.json").read_text() == '{"year": 2026}'

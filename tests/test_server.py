@@ -61,7 +61,7 @@ def prices(start, end, seed=0):
 @pytest.fixture
 def yahoo(monkeypatch):
     """Stand-in for Yahoo: set yahoo["df"] to what it should return, or leave None for a failure."""
-    reply = {"df": None, "asked": [], "reports": None}
+    reply = {"df": None, "asked": [], "reports": None, "page": 200, "forgotten": 0}
 
     def fake_download(symbol, start, end, **kwargs):
         reply["asked"].append(symbol)
@@ -81,6 +81,17 @@ def yahoo(monkeypatch):
                 return None
             return pd.DataFrame({"EPS": 1.0}, index=pd.DatetimeIndex(reply["reports"]).tz_localize("America/New_York"))
 
+    class Page:
+        def raise_for_status(self):
+            if reply["page"] != 200:
+                raise ConnectionError(f"HTTP {reply['page']}")
+
+    def cache_get(self, url):
+        assert url == "https://finance.yahoo.com/calendar/earnings?symbol=GOOG&offset=0&size=60"
+        return Page()
+
+    cache_get.cache_clear = lambda: reply.update(forgotten=reply["forgotten"] + 1)
+    monkeypatch.setattr(earnings, "YfData", type("YfData", (), {"cache_get": cache_get}))
     monkeypatch.setattr(earnings.yf, "Ticker", FakeTicker)
     monkeypatch.setattr(retrivingStock.yf, "download", fake_download)
     monkeypatch.setattr(retrivingStock.time, "sleep", lambda s: None)
@@ -508,6 +519,23 @@ def test_missing_earnings_never_lose_saved_dates_or_block_prices(client, yahoo, 
     earnings.refresh_reports("GOOG")
     assert len(earnings.read_reports("Earnings/GOOG.csv")) == 1
     assert client.get("/api/range/GOOG").json()["exists"]
+
+
+@pytest.mark.parametrize("page, saved", [(200, True), (404, False), (503, False)])
+def test_a_page_that_failed_is_not_a_stock_without_reports(client, yahoo, page, saved):
+    """Otherwise a new stock would count as a fund, and its range would not be wider around earnings."""
+    yahoo["df"], yahoo["page"] = prices("2017-01-03", "2026-12-29"), page
+    client.post("/api/download/GOOG", headers=LOCAL)
+    found = earnings.read_reports("Earnings/GOOG.csv")
+    assert (found is not None) == saved and server.needs_earnings("GOOG") != saved
+
+
+def test_earnings_are_read_anew_each_time(client, yahoo):
+    """The library keeps a page for as long as the app runs, so moved dates would never arrive."""
+    yahoo["reports"] = ["2026-10-28 16:00"]
+    earnings.refresh_reports("GOOG")
+    earnings.refresh_reports("GOOG")
+    assert yahoo["forgotten"] == 2
 
 
 # ---------- market alarm ----------

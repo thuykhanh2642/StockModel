@@ -26,13 +26,13 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-import yfinance as yf
-
 import beat_market
+from retrivingStock import details, new_key
 
 FOLDER = Path(__file__).resolve().parent / "Estimates"
 PAUSE = 0.2  # seconds between stocks
-GIVE_UP = 10  # stocks in a row without an answer: Yahoo is refusing, so leave it alone until the next run
+GIVE_UP = 10  # stocks in a row without an answer: Yahoo is refusing, so leave it alone for a while
+REFUSED = 180  # seconds until the one other try of a run
 
 # Kept unseen for one final test of a direction model. Collect their estimates, but do not study them before that.
 RESERVED = """ADI ADSK ALL AON APA AVY AZO BAX BBY BLK CAH CAG CTSH DOV DRI DTE EIX EOG EQR ES FAST GPC GWW HAS HBAN HRL
@@ -52,9 +52,9 @@ COLUMNS = ["made_at", "date", "symbol", "period", "ends", *NUMBERS, "eps_currenc
 
 
 def fetch(symbol: str) -> dict:
-    """Yahoo's answer for one stock, or {} when it has no estimates."""
+    """Yahoo's answer for one stock, or {} when it has no estimates. A refused or failed request raises."""
     # The library's public tables leave out the day each period ends, so this reads the answer behind them.
-    return yf.Ticker(symbol.replace(".", "-"))._analysis._fetch_earnings_trend()
+    return details(symbol, "earningsTrend")
 
 
 def rows(symbol: str, answer: dict, now: datetime) -> list[dict]:
@@ -86,7 +86,7 @@ def record(symbols: list[str], clock: Callable[[], datetime], note=lambda text: 
     """Save today's estimates for every stock that has none yet today. Returns how many were saved.
 
     clock() gives New York time, read as each answer comes in. note(text) is told about every stock that gave none,
-    and why.
+    and why. Stocks without an answer are asked for once more.
     """
     now = clock()
     path, day = _file(now), f"{now:%Y-%m-%d}"
@@ -96,29 +96,41 @@ def record(symbols: list[str], clock: Callable[[], datetime], note=lambda text: 
             done = {row["symbol"] for row in csv.DictReader(handle) if row["date"] == day}
     waiting = [s for s in symbols if s not in done]
     FOLDER.mkdir(exist_ok=True)
-    count = refused = 0
-    for i, symbol in enumerate(waiting):
-        if refused == GIVE_UP:
-            note(f"Yahoo gave no estimates {GIVE_UP} times in a row, so {len(waiting) - i} stocks wait for the next run")
+    count = 0
+    for again in (False, True):
+        failed, refused, why = [], 0, ""
+        for i, symbol in enumerate(waiting):
+            if refused == GIVE_UP:
+                failed += waiting[i:]
+                break
+            try:
+                answer, now = fetch(symbol), clock()
+                fresh, refused = rows(symbol, answer, now), 0
+            except Exception as exc:  # one stock must not stop the others
+                failed, refused, why, fresh = [*failed, symbol], refused + 1, type(exc).__name__, None
+            if fresh:
+                path = _file(now)  # a run can cross midnight into the next month
+                new = not path.exists()
+                with path.open("a", encoding="utf-8", newline="") as handle:  # stock by stock, so a stopped run keeps its work
+                    writer = csv.DictWriter(handle, COLUMNS)
+                    if new:
+                        writer.writeheader()
+                    writer.writerows(fresh)
+                count += 1
+            elif fresh is not None:
+                note(f"{symbol}: no analysts' estimates, Yahoo has none")
+            time.sleep(PAUSE)
+        if not failed:
             break
-        try:
-            answer, now = fetch(symbol), clock()
-            fresh, why = rows(symbol, answer, now), "Yahoo has none"
-        except Exception as exc:  # one stock must not stop the others
-            fresh, why = [], type(exc).__name__
-        if fresh:
-            path = _file(now)  # a run can cross midnight into the next month
-            new = not path.exists()
-            with path.open("a", encoding="utf-8", newline="") as handle:  # stock by stock, so a stopped run keeps its work
-                writer = csv.DictWriter(handle, COLUMNS)
-                if new:
-                    writer.writeheader()
-                writer.writerows(fresh)
-            count, refused = count + 1, 0
+        if again:
+            named = ", ".join(failed[:GIVE_UP]) + (f" and {len(failed) - GIVE_UP} more" if len(failed) > GIVE_UP else "")
+            note(f"Yahoo gave no answer about the estimates of {len(failed)} stocks ({why}), so they wait for the next run: {named}")
         else:
-            note(f"{symbol}: no analysts' estimates, {why}")
-            refused += 1
-        time.sleep(PAUSE)
+            if refused == GIVE_UP:
+                note(f"Yahoo refused {GIVE_UP} times in a row ({why}). Trying again in {REFUSED // 60} minutes")
+                time.sleep(REFUSED)
+            new_key()
+            waiting = failed
     return count
 
 

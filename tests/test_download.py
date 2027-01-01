@@ -4,6 +4,7 @@ import copy
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from yfinance.exceptions import YFRateLimitError
@@ -139,6 +140,44 @@ def test_any_other_answer_is_a_failure(yahoo, reply):
     assert len(yahoo.bulk) == len(retrivingStock.WAITS)
 
 
+def test_impossible_prices_are_found():
+    row = {"Open": 10.0, "High": 11.0, "Low": 9.0, "Close": 10.5, "Volume": 1.0}
+    broken = [{"Open": 0.0}, {"High": float("inf")}, {"Low": -1.0}, {"Close": 11.5}, {"High": 8.0}, {"Close": 8.5}, {"Close": float("nan")}, {}]
+    df = pd.DataFrame([{**row, **b} for b in broken], index=pd.bdate_range("2026-12-01", periods=8))
+    sound, days = retrivingStock.possible(df)
+    assert list(days) == list(df.index[:6])
+    assert sound["Close"].notna().tolist() == [True, True, True, False, False, False, False, True] and pd.isna(sound["Open"].iloc[0])
+    assert not np.isinf(sound[retrivingStock.PRICES]).any(axis=None)
+
+
+def test_a_connection_error_is_retried(yahoo, monkeypatch):
+    yahoo.has, tries, works = {"AAA"}, [], yahoo.download
+
+    def download(*args, **options):
+        tries.append(1)
+        if len(tries) == 1:
+            raise TimeoutError("timed out")
+        return works(*args, **options)
+
+    monkeypatch.setattr(retrivingStock.yf, "download", download)
+    found, failed = retrivingStock.download_many(["AAA"], **ASKED)
+    assert list(found) == ["AAA"] and failed == [] and yahoo.single == []  # nobody was asked why
+
+    def broken(*args, **options):
+        raise YFRateLimitError()
+
+    monkeypatch.setattr(retrivingStock.yf, "download", broken)
+    assert retrivingStock.download_many(["AAA"], **ASKED) == ({}, ["AAA"])
+
+
+@pytest.mark.parametrize("index", [["2026-12-23", "2026-12-24"], ["2026-12-21", "2026-12-21"], ["2026-12-18", "2026-12-23"]])
+def test_only_single_rows_of_the_period_count(yahoo, monkeypatch, index):
+    """The end day is not in it. Two rows of one day are both dropped, and nothing is left."""
+    answer = pd.concat({"AAA": ONE.set_axis(pd.DatetimeIndex(index))}, axis=1)
+    monkeypatch.setattr(retrivingStock.yf, "download", lambda *a, **k: answer)
+    assert retrivingStock.download_many(["AAA"], **ASKED) == ({}, [])  # and Yahoo says that it knows no such stock
+
+
 def test_a_failed_request_is_repeated(yahoo):
     yahoo.has, yahoo.busy = {"AAA", "BBB"}, {"BBB": 2}
     found, failed = retrivingStock.download_many(["AAA", "BBB", "GONE"], **ASKED)
@@ -218,3 +257,49 @@ def test_a_retry_asks_yahoo_again(monkeypatch):
         retrivingStock.YfData.cache_get.cache_clear()
     assert failed == [] and list(found["BBB"]["Close"]) == [1.0, 2.0] and set(found) == {"AAA", "BBB"}
     assert asked.count("AAA") == 1 and asked.count("BBB") == 3  # the table, the question why, and the table again
+
+
+# ---------- what Yahoo knows besides prices ----------
+
+class Refusal(Exception):
+    def __init__(self, status):
+        self.response = type("Response", (), {"status_code": status})()
+
+
+@pytest.mark.parametrize("reply, expected", [
+    ({"quoteSummary": {"result": [{"earningsTrend": {"trend": [1]}}], "error": None}}, {"trend": [1]}),
+    ({"quoteSummary": {"result": [{}], "error": None}}, {}),
+    ({"quoteSummary": {"result": [], "error": None}}, {}),
+    ({"quoteSummary": {"result": None, "error": None}}, {}),
+    (Refusal(404), {}),  # Yahoo does not know the stock
+    (Refusal(401), Refusal), (Refusal(429), Refusal), (ConnectionError("down"), ConnectionError),
+    ({"quoteSummary": {"result": None, "error": {"code": "Unauthorized"}}}, ValueError), ({}, KeyError),
+])
+def test_only_an_answer_counts_as_nothing_known(monkeypatch, reply, expected):
+    asked = []
+
+    def get_raw_json(self, url, params):
+        asked.append((url, params["modules"]))
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(retrivingStock.YfData, "get_raw_json", get_raw_json)
+    if isinstance(expected, dict):
+        assert retrivingStock.details("BRK.B", "earningsTrend") == expected
+    else:
+        with pytest.raises(expected):
+            retrivingStock.details("BRK.B", "earningsTrend")
+    assert asked == [("https://query2.finance.yahoo.com/v10/finance/quoteSummary/BRK-B", "earningsTrend")]
+
+
+def test_a_new_key_is_asked_for():
+    """The library keeps what it was given last, refusals too."""
+    data = retrivingStock.YfData()
+    kept = data._crumb, data._cookie
+    try:
+        data._crumb, data._cookie = "Too Many Requests", "old"
+        retrivingStock.new_key()
+        assert data._crumb is None and data._cookie is None
+    finally:
+        data._crumb, data._cookie = kept

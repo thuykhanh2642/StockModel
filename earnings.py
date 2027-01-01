@@ -4,8 +4,10 @@ import os
 
 import pandas as pd
 import yfinance as yf
+from yfinance.data import YfData
 
 EARNINGS_DIR = "Earnings"
+PAGE = "https://finance.yahoo.com/calendar/earnings?symbol={}&offset=0&size={}"  # where yfinance reads the dates
 
 
 def read_reports(path) -> pd.DatetimeIndex | None:
@@ -15,11 +17,23 @@ def read_reports(path) -> pd.DatetimeIndex | None:
     return pd.DatetimeIndex(pd.to_datetime(pd.read_csv(path)["Report"]))
 
 
+def table(stock: str, limit: int) -> pd.DataFrame | None:
+    """Yahoo's list of reports, or None when it lists none. A page that failed raises."""
+    name = stock.replace(".", "-")
+    YfData.cache_get.cache_clear()  # it keeps pages for as long as the app runs, failed ones too
+    found = yf.Ticker(name).get_earnings_dates(limit=limit)
+    if found is not None and len(found):
+        return found
+    # yfinance says the same about a page that failed. This looks at the page it has just read.
+    YfData().cache_get(PAGE.format(name, limit)).raise_for_status()
+    return None
+
+
 def fetch_reports(stock: str) -> pd.DatetimeIndex:
-    table = yf.Ticker(stock.replace(".", "-")).get_earnings_dates(limit=60)
-    if table is None or not len(table):
+    found = table(stock, 60)
+    if found is None:
         return pd.DatetimeIndex([])
-    return table.index.tz_convert("America/New_York").tz_localize(None)
+    return found.index.tz_convert("America/New_York").tz_localize(None)
 
 
 def refresh_reports(stock: str) -> bool:

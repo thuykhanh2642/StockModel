@@ -13,6 +13,7 @@ A morning without a scan can be rebuilt from Yahoo's 5-minute prices (rebuild.py
 rebuilt and without news. A real scan of the same morning always takes their place.
 """
 
+import itertools
 import sqlite3
 import statistics
 from collections.abc import Iterable
@@ -30,7 +31,7 @@ OPENS = clock(9, 30)
 AHEAD = {"close": 0, "next": 1, "week": 5}  # trading days after the scan's own
 FIELDS = ("open", "high", "low", "close", "next", "week")
 GIVE_UP = 15  # trading days for which a missing price is asked about again, from the first try on
-PRICES = ["Open", "High", "Low", "Close"]
+PRICES = retrivingStock.PRICES
 SAME_CLOSE = 0.02  # how far Yahoo's last close may be from the one the scan saw
 CONTROL = "SPY"  # asked for every time: without it, the download itself failed
 ENOUGH = 40  # days with movers before a pattern means much: movers of one day move together
@@ -87,8 +88,11 @@ def _db() -> closing:
     connection.execute(
         "CREATE TABLE IF NOT EXISTS outcomes (day TEXT, symbol TEXT, checked TEXT NOT NULL, problem TEXT, "
         "open REAL, high REAL, low REAL, close REAL, next REAL, week REAL, PRIMARY KEY (day, symbol))")
-    if "first" not in [column["name"] for column in connection.execute("PRAGMA table_info(outcomes)")]:
-        connection.execute("ALTER TABLE outcomes ADD COLUMN first TEXT")  # the day of the first try. Added 31 Dec 2026
+    # Added 31 Dec 2026: the day of the first try, and the last close that the scan compared with.
+    there = [column["name"] for column in connection.execute("PRAGMA table_info(outcomes)")]
+    for name, kind in (("first", "TEXT"), ("reference", "REAL")):
+        if name not in there:
+            connection.execute(f"ALTER TABLE outcomes ADD COLUMN {name} {kind}")
     connection.execute("CREATE TABLE IF NOT EXISTS rebuilt_days (day TEXT PRIMARY KEY)")
     connection.execute(
         "CREATE TABLE IF NOT EXISTS rebuilt (day TEXT, symbol TEXT, name TEXT, at TEXT, price REAL, before REAL, "
@@ -124,10 +128,25 @@ def recorded() -> dict[tuple[str, str], dict]:
         return {(r["day"], r["symbol"]): dict(r) for r in connection.execute("SELECT * FROM outcomes")}
 
 
+def known_of(found: list[dict]) -> dict[tuple[str, str], dict]:
+    """What is recorded of these movers. An outcome measured from another last close than the mover's does not count."""
+    known, fitting = recorded(), {}
+    for mover in found:
+        row = known.get((mover["day"], mover["symbol"]))
+        if row and (row["reference"] is None or abs(row["reference"] / mover["before"] - 1) <= SAME_CLOSE):
+            fitting[mover["day"], mover["symbol"]] = row
+    return fitting
+
+
 def calendar(days: Iterable[str], latest: pd.Timestamp) -> pd.DatetimeIndex:
     """Trading days from before the first mover to the latest finished one."""
     first = min(map(pd.Timestamp, days), default=latest)
     return retrivingStock.sessions(min(first, latest) - pd.Timedelta(days=10), latest)
+
+
+def given_up(day: str, row: dict, sessions: pd.DatetimeIndex) -> bool:
+    """A rebuilt morning can be weeks old at the first try, and gets as many days of retries as a new one."""
+    return (sessions > max(pd.Timestamp(day), pd.Timestamp(row["first"] or day))).sum() > GIVE_UP
 
 
 def due(found: list[dict], known: dict, latest: pd.Timestamp) -> list[dict]:
@@ -142,8 +161,7 @@ def due(found: list[dict], known: dict, latest: pd.Timestamp) -> list[dict]:
         if row is None:
             waiting.append(mover)
         elif row["checked"] < f"{latest:%Y-%m-%d}" and any(row[field] is None and ahead <= age for field, ahead in AHEAD.items()):
-            # A rebuilt morning can be weeks old at the first try, and gets as many as a new one.
-            if (sessions > max(day, pd.Timestamp(row["first"] or day))).sum() <= GIVE_UP:
+            if not given_up(mover["day"], row, sessions):
                 waiting.append(mover)
     return waiting
 
@@ -156,30 +174,55 @@ def fetch(symbols: list[str], start: pd.Timestamp, end: pd.Timestamp) -> tuple[d
     return {s: df for s, df in found.items() if s not in empty}, failed + empty
 
 
+def restore(df: pd.DataFrame, day: pd.Timestamp, close: float, reference: float) -> tuple[float, pd.DatetimeIndex, float] | None:
+    """What the daily prices of a day are multiplied by to get those of that morning, the splits they lack, and what the close
+    before the day is to be divided by first: a split of that very day, if that close lacks it.
+
+    Yahoo rewrites old prices when a stock splits, so later splits have to be undone. Usually all of them are in the daily
+    prices, but IP's of December 2026 never was. The close before the day, as the scan saw it, tells. None if nothing fits.
+    """
+    splits = df["Stock Splits"][(df.index > day) & (df["Stock Splits"] > 0)]
+    today = df["Stock Splits"].get(day, 0.0)
+    for first in (1.0, float(today)) if today > 0 else (1.0,):
+        for inside in itertools.product((True, False), repeat=len(splits)):
+            inside = pd.Series(inside, splits.index, dtype=bool)
+            factor = float(splits[inside].prod())
+            if abs(reference / (close / first * factor) - 1) <= SAME_CLOSE:
+                return factor, splits.index[~inside], first
+    return None
+
+
 def follow(mover: dict, df: pd.DataFrame | None, sessions: pd.DatetimeIndex) -> tuple[dict, str | None]:
     """The mover's moves since the close before its day, as far as they are known, and what is wrong if anything."""
     at = sessions.get_loc(pd.Timestamp(mover["day"]))
     before, day = sessions[at - 1], sessions[at]
-    prices = pd.DataFrame() if df is None else df.dropna(subset=PRICES)  # a day without trades has a row, but no prices
-    if before not in prices.index or day not in prices.index:
+    if df is None:
+        return {}, None
+    prices, _ = retrivingStock.possible(df)
+    if before not in prices.index or pd.isna(prices.at[before, "Close"]):
         return {}, None
     base = float(prices.at[before, "Close"])
-    # Yahoo rewrites old prices when a stock splits. Only splits after that day separate its close from the scan's.
-    splits = df["Stock Splits"][df.index > day]
-    since = float(splits[splits > 0].prod())
-    if base <= 0 or abs(mover["before"] / (base * since) - 1) > SAME_CLOSE:
+    # On a day without trades nobody could buy or sell. Its row has no prices, or the last close again and no volume.
+    prices = prices[prices["Volume"] > 0] if "Volume" in prices else prices
+    closes = prices["Close"].dropna()
+    if day not in prices.dropna(subset=PRICES).index:
+        return {}, None
+    if (same := restore(df, day, base, mover["before"])) is None:
         return {}, "Prices do not match"
+    base /= same[2]
     moves = {k: float(prices.at[day, k.capitalize()]) / base - 1 for k in ("open", "high", "low", "close")}
     for field in ("next", "week"):
-        if at + AHEAD[field] < len(sessions) and (later := sessions[at + AHEAD[field]]) in prices.index:
-            moves[field] = float(prices.at[later, "Close"]) / base - 1
+        if at + AHEAD[field] < len(sessions) and (later := sessions[at + AHEAD[field]]) in closes.index:
+            if not (same[1] <= later).any():  # prices after a split that the ones before it lack cannot be compared
+                moves[field] = float(closes[later]) / base - 1
     return moves, None
 
 
 def record() -> int:
     """Look up what is still missing. Returns how many movers got a new price."""
     movers.ready()
-    latest, found, known = retrivingStock.latest_session(), seen(), recorded()
+    latest, found = retrivingStock.latest_session(), seen()
+    known = known_of(found)
     waiting = due(found, known, latest)
     if not waiting:
         return 0
@@ -198,13 +241,15 @@ def record() -> int:
             key = (mover["day"], mover["symbol"])
             moves, problem = follow(mover, prices.get(mover["symbol"]), sessions)
             old = known.get(key) or {}
+            if not old:  # there may be one from another last close
+                connection.execute("DELETE FROM outcomes WHERE day = ? AND symbol = ?", key)
             updated += any(old.get(field) is None for field in moves)
             connection.execute(
-                "INSERT INTO outcomes (day, symbol, checked, problem, open, high, low, close, next, week, first) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (day, symbol) DO UPDATE SET "
+                "INSERT INTO outcomes (day, symbol, checked, problem, open, high, low, close, next, week, first, reference) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (day, symbol) DO UPDATE SET "
                 "checked = excluded.checked, problem = excluded.problem, "
                 + ", ".join(f"{f} = COALESCE({f}, excluded.{f})" for f in FIELDS),  # the first price stands
-                (*key, f"{latest:%Y-%m-%d}", problem, *(moves.get(f) for f in FIELDS), f"{latest:%Y-%m-%d}"))
+                (*key, f"{latest:%Y-%m-%d}", problem, *(moves.get(f) for f in FIELDS), f"{latest:%Y-%m-%d}", mover["before"]))
     return updated
 
 
@@ -212,14 +257,15 @@ def record() -> int:
 
 def rows() -> list[dict]:
     """Every mover with its moves from the price in the scan, in percent."""
-    found, known, latest = seen(), recorded(), retrivingStock.latest_session()
+    found, latest = seen(), retrivingStock.latest_session()
+    known = known_of(found)
     sessions, shown = calendar((m["day"] for m in found), latest), []
     for mover in found:
         row = known.get((mover["day"], mover["symbol"])) or {}
         start = 1 + mover["gap"] / 100
         moves = {f: None if row.get(f) is None else ((1 + row[f]) / start - 1) * 100 for f in FIELDS}
         problem = row.get("problem")
-        if row and row["close"] is None and not problem and len(sessions[sessions > mover["day"]]) > GIVE_UP:
+        if row and row["close"] is None and not problem and given_up(mover["day"], row, sessions):
             problem = "No prices on Yahoo"
         shown.append({
             **{k: mover[k] for k in ("day", "symbol", "name", "scan_id", "price", "news", "category", "rebuilt")},
@@ -269,13 +315,23 @@ def groups(shown: list[dict]) -> list[dict]:
     return table
 
 
+def coverage(scans: list[dict]) -> dict:
+    """The trading days since the first one with movers: how many have a scan, which were rebuilt, and which have neither."""
+    missed = movers.missed_days(scans)
+    scanned = {d for d in movers.scanned_days(scans) if retrivingStock.is_session(pd.Timestamp(d))}
+    filled = rebuilt_days() - scanned
+    known = scanned | filled  # rebuilt days can come before the first scan
+    if known:
+        missed = sorted({*missed, *retrivingStock.sessions(min(known), max(known)).strftime("%Y-%m-%d")} - scanned)
+    return {
+        "days": len(scanned), "of": len(scanned | set(missed)), "rebuilt": sorted(filled),
+        "missed": [d for d in missed if d not in filled], "since": min(known, default=None)}
+
+
 def page() -> dict:
     from market_screener import storage
 
-    shown, found, scans = rows(), seen(), storage.recent_scans(limit=100_000)
-    now, missed = movers.new_york_now(), movers.missed_days(scans)
-    scanned = {d for d in movers.scanned_days(scans) if retrivingStock.is_session(pd.Timestamp(d))}
-    filled = rebuilt_days() & set(missed)
+    shown, found, scanned = rows(), seen(), coverage(storage.recent_scans(limit=100_000))
 
     def part(chosen):
         return {"groups": groups(chosen), "days": len({r["day"] for r in chosen if r["ended"]})}
@@ -283,12 +339,8 @@ def page() -> dict:
     return {
         "rows": shown, "enough": ENOUGH,
         "everything": part(shown), "scans_only": part([r for r in shown if not r["rebuilt"]]),
-        "due": bool(due(found, recorded(), retrivingStock.latest_session())),
-        "scanned": {
-            "days": len(scanned), "of": len(scanned | set(missed)), "rebuilt": sorted(filled),
-            "missed": [d for d in missed if d not in filled],
-        },
-        "since": min(scanned, default=None), "today": f"{now:%Y-%m-%d}",
+        "due": bool(due(found, known_of(found), retrivingStock.latest_session())),
+        "since": scanned.pop("since"), "scanned": scanned, "today": f"{movers.new_york_now():%Y-%m-%d}",
     }
 
 

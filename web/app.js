@@ -42,6 +42,8 @@ export async function api(path, method = 'GET', body) {
     throw new Error('The StockModel server is not answering. Check that server.py is still running.');
   }
   const answer = await reply.json().catch(() => ({}));
+  // The page is read from disk each time, but the server keeps the code it was started with.
+  if (reply.status === 404 && answer.detail === 'Not Found') throw new Error('StockModel was updated while it was running. Stop server.py and start it again.');
   if (!reply.ok) throw new Error(typeof answer.detail === 'string' ? answer.detail : 'The server could not do that. Try again.');
   return answer;
 }

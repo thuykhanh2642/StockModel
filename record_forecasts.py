@@ -25,9 +25,11 @@ def attempt(work, trouble: str):
 def main() -> None:
     import beat_market
     import estimates
+    import intraday
     import market
     import morning
     import outcomes
+    import rebuild
     import server
 
     print(f"Started {datetime.now():%Y-%m-%d %H:%M}")
@@ -47,9 +49,15 @@ def main() -> None:
     if recorded is not None:
         print(f"{recorded} forecasts recorded in {server.forecasts.LOG.parent}")
     # From here on nothing has a deadline, so nothing below can delay a forecast.
-    followed = attempt(outcomes.record, "The movers could not be followed up")
-    if followed is not None:
-        print(f"{followed} movers followed up")
+    def follow_movers():
+        followed = attempt(outcomes.record, "The movers could not be followed up")
+        if followed is not None:
+            print(f"{followed} movers followed up")
+        days = attempt(intraday.record, "The movers' 5-minute prices could not be saved")  # Yahoo drops them after 59 days
+        if days is not None:
+            print(f"5-minute prices of {days} movers saved")
+
+    follow_movers()
     saved = attempt(
         lambda: estimates.record(estimates.everyone(server.local_symbols()), morning.now_in_new_york, note=print),
         "Analysts' estimates could not be saved")
@@ -58,6 +66,12 @@ def main() -> None:
     backup = attempt(lambda: estimates.back_up() or "Analysts' estimates have no backup", "The estimates could not be backed up")
     if backup:
         print(backup)
+    # Last, because it can take five minutes and the task is stopped after 15.
+    caught = attempt(rebuild.catch_up, "Missed mornings could not be rebuilt")
+    for day, count in (caught or {}).items():
+        print(f"The missed morning of {day} was rebuilt: {count} movers")
+    if caught:
+        follow_movers()
 
 
 def open_log():

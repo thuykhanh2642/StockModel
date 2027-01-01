@@ -5,6 +5,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -21,6 +22,11 @@ import retrivingStock  # noqa: E402
 DAY, BEFORE = "2026-12-22", "2026-12-21"
 AT = datetime(2026, 12, 22, 9, 15)
 LIMITS = {"minimum_gap": 5.0, "minimum_price": 1.0, "minimum_average_volume": 100_000, "maximum_candidates": 20}
+
+
+@pytest.fixture(autouse=True)
+def the_last_finished_day(monkeypatch):
+    monkeypatch.setattr(retrivingStock, "latest_session", lambda now=None: pd.Timestamp("2026-12-24"))
 
 
 def daily(close=10.0, opened=11.0, volume=500_000, splits=None):
@@ -107,6 +113,106 @@ def test_minutes_that_lack_a_recent_split_are_converted(splits, now, then):
     assert (round(q["price"], 9), round(q["before"], 9), round(q["gap"], 6)) == (11.0, 10.0, 10.0)
 
 
+@pytest.mark.parametrize("ratio", [1.118, 1.125, 0.9])
+def test_a_small_split_that_only_one_series_has_makes_no_gap(ratio):
+    """A flat stock at $10. A split of a few percent is easily taken for two series that differ a little."""
+    lacking = seen(daily(close=10 / ratio, opened=10 / ratio, splits={"2026-12-23": ratio}), minutes({"09:10": 10.0}, opened=10.0))
+    assert (round(lacking["price"], 9), round(lacking["before"], 9)) == (10.0, 10.0)
+    ahead = seen(daily(close=10.0, opened=10.0, volume=300_000, splits={"2026-12-23": ratio}), minutes({"09:10": 10 / ratio}, opened=10 / ratio))
+    assert (round(ahead["price"], 9), round(ahead["before"], 9), ahead["volume"]) == (10.0, 10.0, 300_000)
+
+
+def test_international_paper_on_2_december_is_as_the_real_scan_saw_it():
+    """Yahoo lists 1.118 for 1 on 7 December. Its 5-minute prices have it and its daily prices do not. The scan of that morning
+    saw $32.30 after a close of $32.24."""
+    q = seen(daily(close=32.24, opened=32.13, splits={"2026-12-23": 1.118}), minutes({"09:10": 28.891}, opened=28.74))
+    assert (round(q["price"], 2), q["before"], round(q["gap"], 1)) == (32.30, 32.24, 0.2)
+
+
+def test_a_fast_mover_with_a_later_split_keeps_its_own_price():
+    """The two series may open up to a few percent apart. A split that would fit worse, or hardly better, is not the reason."""
+    d = daily(close=10.0, opened=11.0, splits={"2026-12-23": 1.125})
+    q = seen(d, minutes({"09:10": 11.5}, opened=11.4))
+    assert (round(q["price"] / 1.125, 9), round(q["gap"], 6)) == (11.5, 15.0)
+    q = seen(daily(close=10.0, opened=11.0, splits={"2026-12-23": 1.01}), minutes({"09:10": 11.0}, opened=11.06))
+    assert round(q["gap"], 6) == 10.0
+
+
+def test_a_fast_mover_may_open_far_apart_in_the_two_series_but_not_as_far_as_a_split():
+    """NWGL opened at 2.34 in one series and 2.89 in the other on 15 December, on its way from 2.31 to 9.70. No other usable stock
+    was further apart on 21 mornings. The smallest usual split, 3 for 2, makes 50%."""
+    q = seen(daily(close=2.14, opened=2.89), minutes({"09:10": 2.31}, opened=2.34))
+    assert round(q["gap"], 1) == 7.9
+    for apart, usable in ((1.3, True), (1 / 1.3, True), (1.5, False), (1 / 1.5, False)):
+        assert (seen(daily(opened=11.0), minutes({"09:10": 11.0}, opened=11.0 * apart)) is not None) == usable, apart
+
+
+def split_that_morning(ratio, before, opened, after=None, volume=500_000):
+    """Daily prices with a split on DAY: at before until then, and from its open on at after."""
+    d = daily(close=before, opened=opened, volume=volume, splits={DAY: ratio})
+    d.loc[DAY:, ["Open", "High", "Low", "Close"]] = after or opened
+    return d
+
+
+def with_day_before(price, opened, bars):
+    """The 5-minute prices, and an open on the day before as well."""
+    return pd.concat([minutes({}, opened=opened).shift(freq="-1D"), bars]) if opened else bars
+
+
+@pytest.mark.parametrize("ratio, before, opened, five_before, price, gap", [
+    (0.02, 6.40, 7.54, 6.40, 7.44, 16.3),  # RETO, 21 December: both series have the split
+    (4.0, 78.73, 18.67, 19.68, 19.40, -1.4),  # EMBJ, 16 November: the daily prices never got it, and it looked 75% down
+    (0.1, 0.153, 1.51, 1.53, 1.42, -7.2),  # YMT, the same day: it looked 828% up
+    (4.0, 78.73, 18.67, None, 19.40, -1.4),  # without the day before, the jump of the daily prices tells
+    (0.2, 1.285, 2.65, 1.285, 3.11, 142.0),  # TRUG, 1 December: 142% up, or 52% down? The day before tells
+    (0.2, 1.285, 2.65, 6.425, 3.11, -51.6),
+])
+def test_a_split_that_morning(ratio, before, opened, five_before, price, gap):
+    bars = with_day_before(price, five_before, minutes({"09:10": price}, opened=opened))
+    q = seen(split_that_morning(ratio, before, opened), bars)
+    assert (round(q["price"], 9), round(q["gap"], 1)) == (price, gap)
+
+
+def test_a_split_that_morning_on_a_day_without_trades():
+    """EMBJ did not trade at all on the day it split. The first price after it tells."""
+    d = unpriced(split_that_morning(4.0, 78.73, 18.67), DAY)
+    assert round(seen(d, minutes({"09:10": 19.40}, opened=19.39))["gap"], 1) == -1.4
+
+
+def test_a_split_that_morning_that_could_mean_two_things_keeps_the_morning_open(one):
+    one.update(daily=split_that_morning(0.2, 1.285, 2.65), minutes=minutes({"09:10": 3.11}, opened=2.65))
+    assert DAY not in rebuild.fill()
+    one.update(minutes=with_day_before(3.11, 1.285, one["minutes"]))
+    assert DAY in rebuild.fill() and round(saved_on()["AAA"]["gap"], 1) == 142.0
+
+
+def test_the_volume_of_a_stock_that_split_that_morning():
+    """In the shares of after the split: 50,000 old ones are 200,000 new ones."""
+    d = split_that_morning(4.0, 80.0, 20.0, volume=50_000)
+    d.loc[DAY:, "Volume"] = 0.0
+    assert seen(d, minutes({"09:10": 22.0}, opened=20.0))["volume"] == pytest.approx(200_000)
+    assert rebuild.liquid({"AAA": d}, 150_000) == ["AAA"]
+
+
+def test_a_later_split_that_neither_series_has():
+    """CAN split 1 for 25 on 4 December without trading the days before. Its daily prices jump from 0.13 to 2.55 there, and
+    5-minute prices asked for until 1 December do not have it either."""
+    d = daily(close=0.131, opened=0.13, splits={"2026-12-23": 0.04})
+    d.loc["2026-12-23":, ["Open", "High", "Low", "Close"]] = 2.55
+    q = seen(d, minutes({"09:10": 0.13}, opened=0.13))
+    assert (q["price"], q["before"]) == (0.13, 0.131)
+
+
+def test_5_minute_prices_are_asked_for_from_a_week_before(yahoo, monkeypatch):
+    """They tell whether a split of the first morning is in the close before it. Yahoo refuses everything if asked for too much."""
+    asked, five = [], rebuild.minute_prices
+    monkeypatch.setattr(rebuild, "minute_prices", lambda s, first, last: asked.append((first, last)) or five(s, first, last))
+    rebuild.fill()
+    monkeypatch.setattr(rebuild, "KEPT_DAYS", 5)  # today is the 27th
+    rebuild.fill(["2026-12-23"])
+    assert asked == [("2026-12-15", "2026-12-24"), ("2026-12-22", "2026-12-23")]
+
+
 def test_prices_that_disagree_about_the_open_are_not_used():
     assert seen(m=minutes({"09:10": 22.0}, opened=22.0)) is None
     assert seen(daily(splits={"2026-12-23": 0.1}), minutes({"09:10": 22.0}, opened=22.0)) is None  # that split does not explain it
@@ -164,22 +270,176 @@ def test_a_stock_is_not_dropped_for_its_price_before_a_scan_could_see_it():
     assert rebuild.liquid({"AAA": daily(close=0.9, opened=0.9)}, 100_000) == ["AAA"]
 
 
+def test_a_stock_with_a_missing_day_is_downloaded_whatever_its_volume(monkeypatch):
+    """The missing day can hold a reverse split. Then the volume reads too low, and only the later check can tell."""
+    reverse = daily(close=200.0, opened=280.0, volume=10_000, splits={"2026-12-23": 0.05})
+    holed = reverse.drop(pd.Timestamp("2026-12-23"))
+    thin, new = daily(volume=10_000), daily(volume=10_000).loc["2026-12-10":]
+    assert rebuild.liquid({"AAA": holed, "THIN": thin, "NEW": new, "ENDED": thin.loc[:"2026-12-23"]}, 100_000) == ["AAA", "ENDED"]
+    assert rebuild.unsure(AT, {"AAA": holed}, {"AAA": minutes({"09:10": 280.0}, opened=280.0)}, LIMITS, {"AAA"}) == ["AAA"]
+
+
+def test_the_volume_floor_allows_for_daily_prices_without_the_split():
+    ahead = daily(close=10.0, opened=10.0, volume=101_000, splits={"2026-12-23": 1.118})
+    ahead.loc[DAY:, "Volume"] = 0.0
+    assert seen(ahead, minutes({"09:10": 10 / 1.118}, opened=10 / 1.118))["volume"] == 101_000
+    assert rebuild.liquid({"AAA": ahead}, 100_000) == ["AAA"]
+
+
+def test_a_hidden_reverse_split_keeps_the_morning_open(yahoo, monkeypatch, capsys):
+    """The whole way: a stock up 40% at a real volume of 200,000 a day, whose split day is missing."""
+    complete, asked = rebuild.daily_prices, []
+    monkeypatch.setattr(rebuild, "shares", lambda: {s: s for s in ("AAA", "RARE", *(f"S{i}" for i in range(40)))})
+    split = daily(close=200.0, opened=280.0, volume=10_000, splits={"2026-12-23": 0.05})
+    five = rebuild.minute_prices
+
+    def minute_prices(symbols, *a):
+        asked.append(symbols)
+        found = five(symbols, *a)
+        return {s: df * 28 if s == "RARE" else df for s, df in found.items()}
+
+    def daily_prices(symbols, *a):
+        return {**complete(symbols, *a), "RARE": split.drop(pd.Timestamp("2026-12-23"))}
+
+    monkeypatch.setattr(rebuild, "daily_prices", daily_prices)
+    monkeypatch.setattr(rebuild, "minute_prices", minute_prices)
+    assert "2026-12-22" not in rebuild.fill()
+    assert "RARE" in asked[0] and "RARE" in capsys.readouterr().out
+
+
+@pytest.fixture
+def one(yahoo, monkeypatch):
+    """AAA's prices can be replaced; 40 other stocks are up 10% and complete. fill() tells whether 22 December was saved."""
+    names = {s: s for s in ("AAA", *(f"S{i}" for i in range(40)))}
+    monkeypatch.setattr(rebuild, "shares", lambda: names)
+    monkeypatch.setattr(rebuild, "still_listed", lambda: set(names))
+    complete, five, mine = rebuild.daily_prices, rebuild.minute_prices, {}
+    monkeypatch.setattr(rebuild, "daily_prices", lambda symbols, *a: complete(symbols, *a) | ({"AAA": mine["daily"]} if "daily" in mine else {}))
+    monkeypatch.setattr(rebuild, "minute_prices", lambda symbols, *a: five(symbols, *a) | ({"AAA": mine["minutes"]} if "minutes" in mine else {}))
+    return mine
+
+
+def saved_on(day=DAY):
+    import outcomes
+
+    return {r["symbol"]: r for r in outcomes.rebuilt() if r["day"] == day}
+
+
+def test_a_broken_close_the_day_before_makes_no_mover(one):
+    """PULM's close of 24 December 2026 was 11.02 on a day between 1.35 and 1.46: the split that came next was in that price only."""
+    broken = daily(close=1.40, opened=1.42)
+    broken.loc[BEFORE, ["Open", "High", "Low", "Close"]] = [1.43, 1.46, 1.35, 11.024]
+    one.update(daily=broken, minutes=minutes({"09:10": 1.42}, opened=1.42))
+    assert DAY in rebuild.fill() and "AAA" not in saved_on()  # near its range of that day, so flat: nothing to wait for
+
+
+def test_a_broken_close_of_a_likely_mover_keeps_the_morning_open(one, capsys):
+    broken = daily(close=1.40, opened=2.00)
+    broken.loc[BEFORE, ["Open", "High", "Low", "Close"]] = [1.43, 1.46, 1.35, 11.024]
+    one.update(daily=broken, minutes=minutes({"09:10": 2.00}, opened=2.00))
+    assert DAY not in rebuild.fill() and "AAA" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("prices", [[0.0, 11.0, 10.0, 10.5], [11.0, 8.0, 9.0, 10.0], [11.0, float("inf"), 10.0, 10.5]])
+def test_broken_prices_never_stop_the_whole_rebuild(one, prices):
+    """Yahoo sent an open of 0 for SVA on 20 November 2026. A stock without a premarket trade does not matter then."""
+    broken = daily()
+    broken.loc[DAY, ["Open", "High", "Low", "Close"]] = prices
+    one.update(daily=broken, minutes=minutes({}, opened=11.0))
+    assert DAY in rebuild.fill() and "AAA" not in saved_on()
+
+
+def test_real_rows_a_little_outside_their_range_are_fine():
+    """BNT opened at 42.01 on 2 December with a low of 42.61."""
+    d = daily()
+    d.loc[DAY, ["Open", "High", "Low", "Close"]] = [42.01, 43.095, 42.61, 43.05]
+    same, days = retrivingStock.possible(d)
+    assert same is d and not len(days)
+
+
+def test_other_days_tell_which_series_has_a_split(one):
+    """A stock without a trade at the open: 222 of 18,594 stocks with a fresh price had none in December, 6 of them with a later split."""
+    d = daily(close=8.0, opened=8.0, splits={"2026-12-24": 1.25})
+    bars = pd.concat([minutes({"09:10": 10.0}).iloc[:1], minutes({}, opened=10.0).shift(freq="D")])  # 23 December has an open
+    one.update(daily=d, minutes=bars)
+    assert DAY in rebuild.fill() and "AAA" not in saved_on()  # 10.0 after 10.0: only the daily prices have the split
+
+
+@pytest.mark.parametrize("split, close, price, saved", [
+    (0.05, 200.0, 188.0, True),  # HPAI: 6% down. In any other way it would be 95% down or 19 times up
+    (0.05, 200.0, 280.0, True),
+    (0.05, 200.0, 9.4, False),  # 95% down, or 6% if only the daily prices have the split
+    (1.125, 10.0, 11.5, False),  # 15%, 2% or 29%
+])
+def test_without_any_open_a_later_split_matters_only_if_it_could_change_the_result(one, split, close, price, saved):
+    one.update(daily=daily(close=close, opened=close, volume=5e6 * split, splits={"2026-12-23": split}), minutes=minutes({"09:10": price}).iloc[:1])
+    assert (DAY in rebuild.fill()) == saved
+
+
+def test_at_the_same_gap_the_symbol_decides():
+    d, m = ({s: x for s in ("B", "A", "C")} for x in (daily(), minutes({"09:10": 11.0})))
+    assert [q["symbol"] for q in rebuild.scan(AT, d, m, {**LIMITS, "maximum_candidates": 2})] == ["A", "B"]
+
+
+@pytest.mark.parametrize("d, m", [
+    (daily(close=10.0, opened=10.0, splits={"2026-12-23": 1.125}), minutes({"09:10": 10.0}, opened=11.0)),  # flat, or 11% down
+    (daily(opened=0.0), minutes({"09:10": 11.0})),
+    (daily(), minutes({"09:10": 11.0}, opened=0.0)),
+    (daily(), minutes({"09:10": float("inf")})),
+    (daily(close=10.0, opened=10.0).drop(pd.Timestamp("2026-12-23")), minutes({"09:10": 10.0}, opened=12.5)),  # a 5 for 4 split may hide there
+])
+def test_prices_that_allow_two_answers_keep_the_morning_open(one, d, m):
+    one.update(daily=d, minutes=m)
+    assert DAY not in rebuild.fill()
+    one.clear()
+    assert DAY in rebuild.fill()
+
+
+@pytest.mark.parametrize("price, volume, saved", [
+    (0.13, 1e7, True),  # 13 cents either way, like CAN on 2 December 2026
+    (13.0, 1e3, True),  # too few shares either way
+    (13.0, 1e7, False),
+])
+def test_a_doubt_about_a_stock_that_no_scan_would_list_does_not_matter(one, price, volume, saved):
+    """A 1 for 2 split after which the daily prices are 1.4 times as high: they may have it or not. So flat, or up 100%."""
+    d = daily(close=price, opened=price, volume=volume, splits={"2026-12-23": 0.5})
+    d.loc["2026-12-23":, ["Open", "High", "Low", "Close"]] = price * 1.4
+    one.update(daily=d, minutes=minutes({"09:10": price * 2}).iloc[:1])
+    assert (DAY in rebuild.fill()) == saved
+
+
+def test_the_jump_at_a_split_settles_what_the_open_cannot(one):
+    """CAN on 2 December 2026: 0.131 before, 2.55 after 1 for 25, and 3.245 in the 5-minute prices. The real scan saw 0.13."""
+    d = daily(close=5.24, opened=5.24, splits={"2026-12-23": 0.04})
+    d.loc["2026-12-23":, ["Open", "High", "Low", "Close"]] = 5.24 * 19.5
+    one.update(daily=d, minutes=minutes({"09:10": 130.0}).iloc[:1])
+    assert DAY in rebuild.fill() and "AAA" not in saved_on()  # 5.20 after 5.24
+
+
+def test_a_stock_that_did_not_trade_the_day_before_is_left_out_without_doubts(one):
+    """CAN paused on 2 and 3 December 2026 before it split 1 for 25. There is no close to measure from, and none is made up."""
+    paused = unpriced(daily(close=200.0, opened=200.0, volume=5e4, splits={"2026-12-23": 0.04}), BEFORE, DAY)
+    one.update(daily=paused, minutes=minutes({"09:10": 12.0}).iloc[:1])
+    assert DAY in rebuild.fill() and "AAA" not in saved_on()
+
+
 def test_every_stock_a_scan_could_list_is_downloaded():
-    """Splits on every day around the scan, up and down, against the average the scan itself works out. Trading stops that
-    day, so a later average cannot hide a wrong one."""
-    days = retrivingStock.sessions("2026-12-17", "2026-12-24")
+    """Splits on every day around the scan, up and down, alone or on two days in a row, against the average the scan itself works
+    out. Volume rises fast until that morning and stops then, so the average of no other day can hide a wrong one."""
+    days = retrivingStock.sessions("2026-12-16", "2026-12-24")
     checked = 0
-    for ratio in (0.02, 0.5, 3.0):
-        for split in days:
+    for first, second in ((0.02, 1.0), (0.5, 1.0), (3.0, 1.0), (3.0, 0.02), (0.02, 3.0)):
+        for split, after in zip(days, days[1:]):
             for before, day in zip(days, days[1:]):
-                d = daily(volume=100_000, splits={f"{split:%Y-%m-%d}": ratio})
+                d = daily(splits={f"{split:%Y-%m-%d}": first, f"{after:%Y-%m-%d}": second})
+                d["Volume"] = 1000 * 1.2 ** np.arange(len(d))
                 d.loc[day:, "Volume"] = 0.0
                 m = pd.DataFrame({"Open": [11.0], "Close": [11.0]}, index=pd.DatetimeIndex([f"{day:%Y-%m-%d} 09:10"]))
                 for table in (d, d.drop(day)):  # also a day without a single regular trade
                     q = rebuild.quote("AAA", day + pd.Timedelta(hours=9, minutes=15), table, m, before)
-                    assert rebuild.liquid({"AAA": table}, q["volume"] * 0.999) == ["AAA"], (ratio, split, day)
+                    assert rebuild.liquid({"AAA": table}, q["volume"] * 0.999) == ["AAA"], (first, second, split, day)
                     checked += 1
-    assert checked == 3 * 6 * 5 * 2
+    assert checked == 5 * 6 * 6 * 2
 
 
 # ---------- filling in ----------
@@ -253,6 +513,24 @@ def test_a_rebuild_waits_until_the_day_is_over(yahoo, monkeypatch):
     assert rebuild.fill()
 
 
+def test_missed_mornings_are_caught_up_without_being_asked(yahoo, monkeypatch):
+    """By the scheduled run, after the close. A morning that keeps being refused must not cost 11,000 requests every day."""
+    monkeypatch.setattr(rebuild, "CATCH_UP", 2)
+    assert rebuild.catch_up() == {"2026-12-24": 1}  # of the last two trading days, the 23rd has no movers
+    assert yahoo.asked[-1][1:] == ("2026-12-23", "2026-12-24")
+    assert rebuild.gaps() == ["2026-12-22", "2026-12-23"]
+
+
+def test_nothing_is_caught_up_before_the_day_is_over_or_when_nothing_is_missing(yahoo, monkeypatch):
+    from market_screener.diagnostics import NEW_YORK
+
+    monkeypatch.setattr(movers, "new_york_now", lambda: datetime(2026, 12, 28, 9, 50, tzinfo=NEW_YORK))
+    assert rebuild.catch_up() == {} and yahoo.asked == []
+    monkeypatch.setattr(movers, "new_york_now", lambda: datetime(2026, 12, 27, 12, tzinfo=NEW_YORK))
+    monkeypatch.setattr(rebuild, "gaps", lambda: [])
+    assert rebuild.catch_up() == {} and yahoo.asked == []
+
+
 def test_a_morning_without_movers_is_never_saved(yahoo):
     """Every real morning had at least 16. None at all means that something is wrong, whatever the checks say."""
     import outcomes
@@ -260,6 +538,17 @@ def test_a_morning_without_movers_is_never_saved(yahoo):
     assert "2026-12-23" not in rebuild.fill()  # AAA was up 1% that day
     assert "2026-12-23" not in outcomes.rebuilt_days() and rebuild.gaps() == ["2026-12-23"]
     assert rebuild.fill() == {} and yahoo.asked[1][1:] == ("2026-12-23", "2026-12-23")  # only that one again
+
+
+def test_mornings_before_the_first_scan_are_filled_in_only_when_asked(yahoo, monkeypatch):
+    """The first scan was on 21 December. Yahoo may have prices from weeks before."""
+    monkeypatch.setattr(rebuild, "KEPT_DAYS", 11)  # from 16 December
+    assert rebuild.gaps() == ["2026-12-22", "2026-12-23", "2026-12-24"]
+    assert rebuild.gaps(earlier=True) == ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-22", "2026-12-23", "2026-12-24"]
+    rebuild.fill()
+    assert yahoo.asked[-1][1] == "2026-12-22"
+    rebuild.fill(rebuild.gaps(earlier=True))
+    assert yahoo.asked[-1][1] == "2026-12-16"
 
 
 def test_mornings_yahoo_no_longer_keeps_are_left_alone(yahoo, monkeypatch):
@@ -476,3 +765,12 @@ def test_an_incomplete_download_fills_in_nothing(yahoo, lacking):
     with pytest.raises(ConnectionError):
         rebuild.fill()
     assert outcomes.rebuilt_days() == set()
+
+
+def test_prices_as_they_were_on_each_day():
+    """Later splits undone, but not one that the daily prices never got: that would change prices that are right already."""
+    days = pd.bdate_range("2026-11-02", periods=6)
+    daily = pd.DataFrame({"Open": 40.0, "Close": 40.0, "Stock Splits": [0, 0, 0.05, 0, 2.0, 0]}, days)
+    assert rebuild.later_splits(daily).tolist() == pytest.approx([0.1, 0.1, 2, 2, 1, 1])
+    missing = pd.DataFrame({"Open": [2.0, 2, 40, 40, 40, 40], "Close": [2.0, 2, 40, 40, 40, 40], "Stock Splits": [0, 0, 0.05, 0, 0, 0]}, days)
+    assert rebuild.later_splits(missing).tolist() == [1] * 6

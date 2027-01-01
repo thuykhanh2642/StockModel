@@ -33,6 +33,8 @@ One app with two pages. **Charts** shows how a stock is doing, how far its next 
 - Warnings when the whole market is in trouble or has moved sharply before the open.
 - Every forecast is logged before its outcome is known. One that finishes after its deadline is refused.
 - Movers has two views: each scan, and Outcomes, which records what every mover did next. Outcomes describes the past and must not read as a forecast.
+- Every middle value in Outcomes that is compared comes with how many movers and days are behind it, and how far chance could move it. The movers of one day count as one observation.
+- A mover's details say what followed gaps of the same price, size and direction since 2016, and in the years before if there are enough cases. That is the past of a group, never a forecast for the stock.
 - The page warns when the latest trading day had no scan before the open.
 - The Movers page uses the screener's code in `screener/`, which also still runs as its own app.
 - No order entry and no broker.

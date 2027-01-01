@@ -14,7 +14,9 @@ import movers  # noqa: E402
 if movers.PROBLEM:
     pytest.skip(movers.PROBLEM, allow_module_level=True)
 
+import intraday  # noqa: E402
 import outcomes  # noqa: E402
+import rebuild  # noqa: E402
 import record_forecasts  # noqa: E402
 import retrivingStock  # noqa: E402
 from test_movers import LOCAL, client, result, row  # noqa: E402, F401
@@ -252,10 +254,10 @@ def test_an_old_morning_gets_as_many_days_of_retries_as_a_new_one(yahoo):
 
 def test_retries_of_an_old_morning_end_too(yahoo):
     scan(mover("GONE", 10.0))
-    for day, asked in (("2027-02-01", 1), ("2027-02-23", 2), ("2027-02-24", 2)):  # 15 and 16 trading days after the first try
-        yahoo.until(day)
+    for day, asked, says in (("2027-02-01", 1, None), ("2027-02-23", 2, None), ("2027-02-24", 2, "No prices on Yahoo")):
+        yahoo.until(day)  # 0, 15 and 16 trading days after the first try
         outcomes.record()
-        assert len(yahoo.asked) == asked, day
+        assert (len(yahoo.asked), only()["problem"]) == (asked, says), day
 
 
 def test_a_record_from_before_the_first_try_was_noted_still_works(yahoo, tmp_path):
@@ -447,16 +449,33 @@ def test_the_scheduled_run_records_outcomes_and_survives_their_failure(monkeypat
     monkeypatch.setattr(estimates, "record", lambda *a, **k: 0)
     monkeypatch.setattr(estimates, "back_up", lambda: "Estimates backed up")
     monkeypatch.setattr(outcomes, "record", lambda: 3)
+    order = []
+    monkeypatch.setattr(outcomes, "record", lambda: order.append("outcomes") or 3)
+    monkeypatch.setattr(intraday, "record", lambda: order.append("days") or 4)
+    monkeypatch.setattr(estimates, "back_up", lambda: order.append("backup") or "Estimates backed up")
+    monkeypatch.setattr(rebuild, "catch_up", lambda: order.append("rebuild") or {"2026-12-22": 20})
     record_forecasts.main()
-    assert "3 movers followed up" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert order == ["outcomes", "days", "backup", "rebuild", "outcomes", "days"]  # it takes minutes, so nothing may wait for it
+    assert "The missed morning of 2026-12-22 was rebuilt: 20 movers" in said
+    order.clear()
+    monkeypatch.setattr(rebuild, "catch_up", lambda: {})
+    record_forecasts.main()
+    said = capsys.readouterr().out
+    assert order == ["outcomes", "days", "backup"]
+    assert "3 movers followed up" in said and "5-minute prices of 4 movers saved" in said
 
     def broken():
         raise ConnectionError("offline")
 
     monkeypatch.setattr(outcomes, "record", broken)
+    monkeypatch.setattr(intraday, "record", broken)
+    monkeypatch.setattr(rebuild, "catch_up", broken)
     record_forecasts.main()
     said = capsys.readouterr().out
     assert "could not be followed up: ConnectionError" in said and "Estimates backed up" in said
+    assert "5-minute prices could not be saved: ConnectionError" in said
+    assert "Missed mornings could not be rebuilt: ConnectionError" in said
 
 
 def test_fetch_reads_one_and_many_stocks_the_same_way(monkeypatch):
@@ -539,3 +558,110 @@ def test_saving_a_rebuilt_day_again_changes_nothing(yahoo):
     outcomes.save_rebuilt(DAY, [rebuilt("BBB", 9.0, DAY)])
     outcomes.save_rebuilt(DAY, [rebuilt("CCC", 9.0, DAY)])
     assert [r["symbol"] for r in outcomes.rows()] == ["BBB"] and outcomes.rebuilt_days() == {DAY}
+
+
+def test_a_split_the_daily_prices_lack_does_not_hide_the_outcome(yahoo):
+    """IP, listed as 1.118 for 1 on 7 December 2026: its daily prices never got it. What they say after it is not known then."""
+    scan(mover("AAA", 10.0))
+    yahoo.prices["AAA"] = bars([10, 12, 13, 12, 12, 12, 12, 12], splits={"2026-12-23": 1.118})
+    outcomes.record()
+    row = only()
+    assert row["problem"] is None and row["close"] == pytest.approx((12 / 11 - 1) * 100) and row["next"] == pytest.approx((13 / 11 - 1) * 100)
+    assert row["week"] is None
+
+
+def test_a_later_problem_leaves_the_earlier_prices_on_the_page(yahoo):
+    scan(mover("AAA", 10.0))
+    yahoo.prices["AAA"] = bars([10, 12])
+    yahoo.until("2026-12-21")
+    outcomes.record()
+    yahoo.prices["AAA"] = bars([30, 12, 13])
+    yahoo.until("2026-12-22")
+    outcomes.record()
+    assert only()["problem"] == "Prices do not match" and only()["close"] == pytest.approx((12 / 11 - 1) * 100)
+    page = (Path(outcomes.__file__).parent / "web" / "outcomes.js").read_text("utf-8")
+    assert "r.problem && [r.open, r.close, r.next, r.week].every((v) => v == null)" in page
+
+
+@pytest.mark.parametrize("day, prices, known", [
+    ("2026-12-21", [12, 8, 9, 12], ()),  # the high is below the low
+    ("2026-12-21", [0, 13, 11, 12], ()),
+    ("2026-12-22", [0, 13, 11, 12], ("close", "next")),  # a later day only needs its close
+    ("2026-12-22", [1.43, 1.46, 1.35, 11.024], ("close",)),
+    ("2026-12-18", [1.43, 1.46, 1.35, 10], ()),
+])
+def test_impossible_prices_are_not_recorded_and_asked_for_again(yahoo, day, prices, known):
+    scan(mover("AAA", 10.0))
+    right = bars([10, 12, 12, 12])
+    wrong = right.copy()
+    wrong.loc[day, outcomes.PRICES] = prices
+    yahoo.prices["AAA"] = wrong
+    yahoo.until("2026-12-22")
+    outcomes.record()
+    row = outcomes.recorded()[DAY, "AAA"]
+    assert {f for f in ("close", "next") if row[f] is not None} == set(known)
+    yahoo.prices["AAA"] = right
+    yahoo.until("2026-12-23")
+    outcomes.record()
+    row = outcomes.recorded()[DAY, "AAA"]
+    assert row["close"] == pytest.approx(0.2) and row["next"] == pytest.approx(0.2)
+
+
+def test_the_page_starts_at_the_first_rebuilt_day(yahoo, monkeypatch):
+    """Rebuilt days can come before the first scan. Those between that were not rebuilt count as days without one."""
+    monkeypatch.setattr(movers, "new_york_now", lambda: morning("2026-12-23", 12))
+    scan(mover("AAA", 10.0))
+    for day in ("2026-12-16", "2026-12-18", "2026-12-22"):
+        outcomes.save_rebuilt(day, [rebuilt("BBB", 12.0, day)])
+    page = outcomes.page()
+    assert page["since"] == "2026-12-16"
+    assert page["scanned"] == {
+        "days": 1, "of": 6, "rebuilt": ["2026-12-16", "2026-12-18", "2026-12-22"], "missed": ["2026-12-17", "2026-12-23"]}
+
+
+def test_a_split_that_morning_that_the_daily_prices_lack(yahoo):
+    """YMT split 1 for 10 on 16 November 2026. The scan compared with the close after the split, ten times the one Yahoo has."""
+    scan(mover("AAA", 10.0))  # from 10 to 11
+    yahoo.prices["AAA"] = bars([1, 12, 13, 13, 13, 13, 14], splits={DAY: 0.1})
+    outcomes.record()
+    row = only()
+    assert row["problem"] is None
+    assert (row["close"], row["next"], row["week"]) == tuple(pytest.approx((x / 11 - 1) * 100) for x in (12, 13, 14))
+
+
+@pytest.mark.parametrize("quiet, known", [
+    ((DAY, "2026-12-22", "2026-12-29"), ()),  # CNEY, 18 December 2026: halted that morning and for good
+    (("2026-12-22",), ("close", "week")),
+    (("2026-12-18",), ("close", "next", "week")),  # the close before the day is still the last price there was
+])
+def test_a_day_without_trades_has_no_outcome(yahoo, quiet, known):
+    """Yahoo then repeats the last close, with a volume of 0. Nobody could buy or sell at it."""
+    scan(mover("AAA", 10.0))
+    df = bars([10, 11, 12, 13, 14, 15, 16]).assign(Volume=1e6)
+    df.loc[list(quiet), "Volume"] = 0.0
+    yahoo.prices["AAA"] = df
+    outcomes.record()
+    row = outcomes.recorded()[DAY, "AAA"]
+    assert {f for f in ("close", "next", "week") if row[f] is not None} == set(known)
+
+
+def test_an_outcome_is_not_reused_for_another_last_close(yahoo):
+    """A morning is rebuilt, and later a real scan of it turns up that compared with another close."""
+    outcomes.save_rebuilt(DAY, [rebuilt("AAA", 10.0, DAY)])
+    yahoo.prices["AAA"] = bars([10, 12, 13, 13, 13, 13, 13])
+    outcomes.record()
+    assert only()["close"] == pytest.approx((12 / 11 - 1) * 100)
+    scan(row("AAA", 10.0, previous_close=20.0, premarket_price=22.0, premarket_time=morning()))
+    assert (only()["rebuilt"], only()["close"]) == (False, None) and outcomes.page()["due"]
+    yahoo.prices["AAA"] = bars([20, 24, 24, 24, 24, 24, 24])
+    assert outcomes.record() == 1
+    assert only()["close"] == pytest.approx((24 / 22 - 1) * 100)
+
+
+def test_outcomes_from_before_the_last_close_was_noted_still_count(yahoo):
+    scan(mover("AAA", 10.0))
+    yahoo.prices["AAA"] = bars([10, 11, 11, 11, 11, 11, 11])
+    outcomes.record()
+    with outcomes._db() as connection, connection:
+        connection.execute("UPDATE outcomes SET reference = NULL")
+    assert only()["close"] is not None and outcomes.record() == 0

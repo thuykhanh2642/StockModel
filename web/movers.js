@@ -172,12 +172,12 @@ function moversTable(scan) {
     picked = m.symbol;
     render();
     // On a phone the write-up is below the tables.
-    if (matchMedia('(max-width: 760px)').matches) root.querySelector('.mv-story').scrollIntoView();
+    if (matchMedia('(max-width: 1000px)').matches) root.querySelector('.mv-story').scrollIntoView();
   } },
     el('td', { class: 'mv-left' }, String(m.rank)),
     el('th', { scope: 'row' }, el('button', { class: 'mv-pick', 'data-key': `m-${m.symbol}`, title: m.name }, m.symbol), m.watched && el('small', {}, ' watched'), m.split && el('small', {}, ' split')),
     ranked && el('td', { class: 'quiet' }, change(m.change)),
-    el('td', {}, m.doubt ? el('span', { class: 'quiet' }, 'In doubt') : gapText(m.gap)), el('td', {}, price(m.price)), el('td', { class: 'mv-wide' }, clock(m.time)),
+    el('td', {}, m.doubt ? el('span', { class: 'quiet' }, 'In doubt') : gapText(m.gap)), el('td', {}, price(m.price)), el('td', { class: 'mv-wide mv-time' }, clock(m.time)),
     el('td', { class: 'mv-wide mv-left' }, m.research)));
   const filtered = Object.entries(scan.filtered_out).map(([k, n]) => `${k.toLowerCase()} ${count(n)}`).join(', ');
   return el('section', {},
@@ -185,7 +185,7 @@ function moversTable(scan) {
     scan.unfinished > 0 && !running() && el('p', {}, `${scan.unfinished} write-up${scan.unfinished === 1 ? ' is' : 's are'} missing or incomplete. `,
       el('button', { class: 'link', 'data-key': 'research', onclick: () => act(`movers/research/${scan.id}`) }, 'Write them up')),
     rows.length ? el('table', { class: 'mv-table' },
-      el('thead', {}, el('tr', {}, ...['#', 'Stock', ranked && 'Rank', 'Gap', 'Price'].filter(Boolean).map((h, i) => el('th', { scope: 'col', class: i < 2 && 'mv-left' }, h)), el('th', { scope: 'col', class: 'mv-wide' }, 'Time'), el('th', { scope: 'col', class: 'mv-wide mv-left' }, 'Research'))),
+      el('thead', {}, el('tr', {}, ...['#', 'Stock', ranked && 'Rank', 'Gap', 'Price'].filter(Boolean).map((h, i) => el('th', { scope: 'col', class: i < 2 && 'mv-left' }, h)), el('th', { scope: 'col', class: 'mv-wide mv-time' }, 'Time'), el('th', { scope: 'col', class: 'mv-wide mv-left' }, 'Research'))),
       el('tbody', {}, ...rows))
       : el('p', { class: 'quiet' }, scan.premarket ? `No fresh movers passed the filters.${filtered ? ` Filtered out: ${filtered}.` : ''}` : 'This scan ran outside premarket hours, so no prices were fresh.'));
 }
@@ -211,10 +211,23 @@ function story(scan) {
       w.summary && el('p', {}, w.summary), w.uncertainty && el('p', { class: 'quiet' }, w.uncertainty), w.problem && el('p', { class: 'quiet' }, w.problem),
       w.cited.length > 0 && el('h4', {}, 'Sources'), w.cited.length > 0 && sources(w.cited), w.caution && el('p', { class: 'down' }, w.caution),
     ] : [el('p', { class: 'quiet' }, w.missing)]),
+    ...(m.history ? history(m.history) : []),
     w.others.length > 0 && el('h4', {}, w.outcome ? 'Also looked at' : 'News that morning'), w.others.length > 0 && sources(w.others),
     w.foot && el('p', { class: 'quiet' }, w.foot),
     w.outcome === 'Documented event' && el('p', { class: 'quiet' }, 'The event is sourced. That it caused the move is an interpretation.'),
   ].filter(Boolean);
+}
+
+/** What followed gaps like this one. The past of a group, not a forecast for this stock. */
+function history(h) {
+  const year = (d) => d.slice(0, 4);
+  const spread = `${signed(h.low, 1)}% to ${signed(h.high, 1)}%`;
+  const b = h.before, before = b ? `From ${year(b.first)} to ${year(b.last)} the middle one moved ${signed(b.middle, 1)}% and similar stocks ${signed(b.similar, 1)}% (${b.movers.toLocaleString('en-US')} times). ` : '';
+  return [
+    el('h4', {}, 'After gaps like this one'),
+    el('p', {}, `From ${year(h.first)} to ${year(h.last)}, a stock priced ${h.price.replace('Under', 'under').replace(' and up', ' or more')} opened ${h.size.replace(' and up', ' or more')} ${h.way} ${h.movers.toLocaleString('en-US')} times. Over the 5 trading days after, ${Math.round(h.rose * 100)}% rose, and the middle one moved ${signed(h.middle, 1)}%. Similar stocks without a gap: ${signed(h.similar, 1)}%.`),
+    el('p', { class: 'quiet' }, `Counted from the close of the day of the gap. The likely range of the middle is ${spread}, but single stocks went much further both ways. ${before}Stocks that have since left the exchange are missing. It describes the past and is not a forecast.`),
+  ];
 }
 
 /* ---------- watchlist and settings ---------- */

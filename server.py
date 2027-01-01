@@ -26,10 +26,13 @@ os.chdir(ROOT)  # the existing modules use paths relative to the project
 import beat_market  # noqa: E402
 import earnings  # noqa: E402
 import forecasts  # noqa: E402
+import health  # noqa: E402
 import market  # noqa: E402
 import morning  # noqa: E402
 import movers  # noqa: E402
+import intraday  # noqa: E402
 import outcomes  # noqa: E402
+import patterns  # noqa: E402
 import retrivingStock  # noqa: E402
 from move_size import expected_range, morning_range, shared_widths  # noqa: E402
 from model_utils import (  # noqa: E402
@@ -543,6 +546,9 @@ def training_start(symbol: str, rounds: int = 10, x_stockmodel: str | None = Hea
 
 app.include_router(movers.router)
 app.include_router(outcomes.router)
+app.include_router(intraday.router)
+app.include_router(patterns.router)
+app.include_router(health.router)
 
 
 # ---------- page ----------

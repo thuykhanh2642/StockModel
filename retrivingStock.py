@@ -21,6 +21,7 @@ from pandas.tseries.holiday import (
     sunday_to_monday,
 )
 from yfinance.data import YfData
+from yfinance.exceptions import YFException
 
 BACKUP_DIR = "Backup"
 FIRST_DATE = "2017-01-01"
@@ -32,6 +33,7 @@ SETTLES = pd.Timedelta(minutes=15)  # from the close until the closing price is 
 CHUNK = 200  # stocks in one bulk download
 WAITS = (0, 5, 30)  # seconds before each try of a bulk download
 CHART = "https://query2.finance.yahoo.com/v8/finance/chart/"  # where yfinance gets its prices
+SUMMARY = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/"  # what Yahoo knows about a stock besides prices
 NO_PRICES = ("No data found", "Data doesn't exist")  # how Yahoo's error starts when it has none for a stock or a period
 
 
@@ -160,6 +162,21 @@ def download(stock, start, end) -> pd.DataFrame:
     return df
 
 
+def possible(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DatetimeIndex]:
+    """Daily prices without the impossible ones, and the days those were on. Yahoo sends about one such day in 75,000.
+
+    A price must be a positive number. If the close is more than 2% above the high or below the low, no price of that day
+    can be trusted. The open may be outside: it is only used where it is compared with another one.
+    """
+    prices = df[PRICES]
+    low, high = prices["Low"], prices["High"]
+    odd = (prices <= 0) | np.isinf(prices)
+    whole = (prices["Close"] < low * 0.98) | (prices["Close"] > high * 1.02)
+    odd = odd.where(~whole, True)
+    days = df.index[odd.any(axis=1)]
+    return (df.assign(**prices.mask(odd)), days) if len(days) else (df, days)
+
+
 def says_none(symbol: str, options: dict) -> bool:
     """Whether Yahoo itself says that it has no prices for this stock: in an error that says so, or in an answer about the
     stock without any price. Everything else is a failed request, and yfinance does not tell the two apart."""
@@ -195,17 +212,24 @@ def download_many(symbols: list[str], **options) -> tuple[dict[str, pd.DataFrame
     out has no row.
     """
     options, found = {"auto_adjust": False, "keepna": True, **options}, {}
+    first, end = pd.Timestamp(options["start"]), pd.Timestamp(options["end"])
     for start in range(0, len(symbols), CHUNK):
         asked = symbols[start : start + CHUNK]
         for wait in WAITS:
             time.sleep(wait)
             with YAHOO:
                 YfData.cache_get.cache_clear()  # yfinance remembers answers about past days, failed ones too
-                table = yf.download(asked, progress=False, group_by="ticker", threads=8, **options)
-                for symbol in set(table.columns.get_level_values(0)) & set(asked) if table is not None and len(table) else ():
+                try:
+                    table = yf.download(asked, progress=False, group_by="ticker", threads=8, **options)
+                except (OSError, YFException):
+                    continue  # the connection, not the stocks: the same ones again
+                there = set(table.columns.get_level_values(0)) if table is not None and len(table) else ()
+                for symbol in [s for s in asked if s in there]:
                     df = table[symbol].dropna(how="all")  # the days that only other stocks have
+                    times = df.index.tz_convert("America/New_York").tz_localize(None) if df.index.tz else df.index
+                    df = df[(times >= first) & (times < end) & ~df.index.duplicated(keep=False)]
                     if df["Close"].notna().any():
-                        found[symbol] = df[~df.index.duplicated(keep=False)]
+                        found[symbol] = df
                 missing = [s for s in asked if s not in found]
                 with ThreadPoolExecutor(8) as pool:
                     none = list(pool.map(lambda s: says_none(s, options), missing))
@@ -215,6 +239,30 @@ def download_many(symbols: list[str], **options) -> tuple[dict[str, pd.DataFrame
         else:
             return found, asked + symbols[start + CHUNK :]
     return found, []
+
+
+def details(symbol: str, part: str) -> dict:
+    """One part of what Yahoo knows about a stock, or {} when it has nothing. A refused or failed request raises.
+
+    yfinance's own readers turn a refusal into an empty answer.
+    """
+    name = symbol.replace(".", "-")
+    asked = {"modules": part, "corsDomain": "finance.yahoo.com", "formatted": "false", "symbol": name}
+    try:
+        reply = YfData().get_raw_json(SUMMARY + name, params=asked)["quoteSummary"]
+    except Exception as exc:
+        if getattr(getattr(exc, "response", None), "status_code", None) == 404:  # Yahoo does not know the stock
+            return {}
+        raise
+    if reply.get("error"):
+        raise ValueError(reply["error"])
+    return (reply.get("result") or [{}])[0].get(part) or {}
+
+
+def new_key() -> None:
+    """Forget the key that Yahoo gave this run. After a refusal yfinance keeps the refusal itself as its key."""
+    data = YfData()
+    data._crumb = data._cookie = None
 
 
 def replaces(new: pd.DataFrame, saved: pd.DataFrame | None) -> bool:

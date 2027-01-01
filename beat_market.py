@@ -25,10 +25,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
 
+import earnings
 import forecasts
-from retrivingStock import YAHOO, close_times, follows, latest_session
+from retrivingStock import close_times, details, download_many, follows, latest_session, new_key
 
 ROOT = Path(__file__).resolve().parent
 MODEL_DIR = ROOT / "saved_models"
@@ -117,18 +117,19 @@ def _last_report(days: pd.DatetimeIndex, reports: pd.DataFrame, reaction: pd.Ser
 # ---------- Yahoo ----------
 
 def fetch_prices(symbols: list[str], start: str) -> dict[str, pd.DataFrame]:
-    """Close and Volume by date up to the latest finished session, adjusted for splits and dividends."""
+    """Close and Volume by date up to the latest finished session, adjusted for splits and dividends. A day given twice
+    counts as missing. A stock that Yahoo has no prices for is left out, but a failed request raises."""
     end = f"{latest_session() + pd.Timedelta(days=1):%Y-%m-%d}"
-    with YAHOO:
-        raw = yf.download(symbols, start=start, end=end, auto_adjust=True, progress=False, group_by="ticker")
-    found = {s: raw[s][["Close", "Volume"]].dropna(subset=["Close"]) for s in symbols if s in raw}
-    return {s: df[~df.index.duplicated(keep=False)] for s, df in found.items()}  # a day given twice counts as missing
+    found, failed = download_many(symbols, start=start, end=end, auto_adjust=True)
+    if failed:
+        raise ConnectionError(f"Yahoo did not answer about the prices of {', '.join(failed[:10])}")
+    return {s: df[["Close", "Volume"]].dropna(subset=["Close"]) for s, df in found.items()}
 
 
 def fetch_reports(symbol: str) -> pd.DataFrame:
     """How far earnings per share beat or missed estimates, in percent, for reports already out."""
-    table = yf.Ticker(symbol.replace(".", "-")).get_earnings_dates(limit=100)
-    if table is None or not len(table):
+    table = earnings.table(symbol, 100)
+    if table is None:
         return pd.DataFrame({"Surprise": []}, index=pd.DatetimeIndex([]), dtype=float)
     table = table[table["Reported EPS"].notna()].sort_index()
     return pd.DataFrame({"Surprise": table["Surprise(%)"].to_numpy(float)},
@@ -136,7 +137,7 @@ def fetch_reports(symbol: str) -> pd.DataFrame:
 
 
 def fetch_sector_fund(symbol: str) -> str:
-    return SECTOR_FUNDS.get(yf.Ticker(symbol.replace(".", "-")).info.get("sector"), MARKET)
+    return SECTOR_FUNDS.get(details(symbol, "assetProfile").get("sector"), MARKET)
 
 
 def combine_funds(found: dict[str, pd.DataFrame]) -> pd.DataFrame:
@@ -223,6 +224,7 @@ def _patiently(fetch):
                 if wait is None:
                     raise
                 time.sleep(wait)
+                new_key()
     return attempt
 
 

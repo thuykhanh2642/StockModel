@@ -1,6 +1,7 @@
 // What each premarket mover did after the scan. It describes the past and predicts nothing.
 import { api, el, openStock } from './app.js';
 import { signed } from './chart-kit.js';
+import { compare, dataHealth, forgetPatterns, spark, throughTheDay } from './patterns.js';
 
 const FIRST_DAYS = 5; // shown before "Show all"
 const NEWS = { event: 'Event', none: 'No event found', unknown: 'Not written up', rebuilt: 'Rebuilt, no news' };
@@ -14,22 +15,32 @@ const share = (n, of) => (of ? `${Math.round((n / of) * 100)}%` : '\u2013');
 
 /** Show what is saved straight away, then look up any prices that are missing. */
 export async function loadOutcomes(draw) {
+  forgetPatterns(); // also an error from the last time
   try {
     data = await api('outcomes');
     message = '';
     if (data.due && !updating) {
       updating = true;
       draw();
-      try { data = await api('outcomes', 'POST'); } finally { updating = false; }
+      try { data = await api('outcomes', 'POST'); forgetPatterns(); } finally { updating = false; }
     }
   } catch (error) { message = error.message; }
   draw();
+  try {
+    if ((await api('intraday')).due) {
+      await api('intraday', 'POST'); // Yahoo drops these prices after 59 days
+      forgetPatterns();
+      draw();
+    }
+  } catch { /* the page shows what is saved, and the next visit tries again */ }
 }
 
 export function outcomesView(redraw, openScan) {
   const status = updating ? el('p', { class: 'quiet', role: 'status' }, 'Looking up the missing prices.') : message && el('p', { class: 'warn', role: 'alert' }, message);
   if (!data) return [status || el('p', { class: 'quiet' }, 'Loading outcomes')];
-  return [status, headline(redraw), data.rows.length > 0 && groups(), data.rows.length > 0 && list(redraw, openScan)].filter(Boolean);
+  if (!data.rows.length) return [status, headline(redraw)].filter(Boolean);
+  const width = document.getElementById('movers')?.querySelector('.mv-conditions, .mv-head')?.clientWidth;
+  return [status, headline(redraw), compare(withRebuilt, redraw), throughTheDay(withRebuilt, redraw, width), groups(), list(redraw, openScan), dataHealth(redraw)].filter(Boolean);
 }
 const part = () => (withRebuilt ? data.everything : data.scans_only);
 
@@ -64,18 +75,18 @@ function groups() {
 
 function list(redraw, openScan) {
   const rows = data.rows.filter((r) => withRebuilt || !r.rebuilt), days = [...new Set(rows.map((r) => r.day))], shown = all ? days : days.slice(0, FIRST_DAYS);
-  const cells = (r) => (r.problem ? [el('td', { colspan: 4, class: 'quiet' }, r.problem)]
-    : [el('td', { class: 'mv-wide' }, move(r.open)), el('td', {}, move(r.close)), el('td', { class: 'mv-wide' }, move(r.next)), el('td', {}, move(r.week))]);
+  const cells = (r) => (r.problem && [r.open, r.close, r.next, r.week].every((v) => v == null) ? [el('td', { colspan: 5, class: 'quiet' }, r.problem)]
+    : [el('td', { class: 'mv-wide' }, move(r.open)), el('td', { class: 'mv-wide' }, spark(r, withRebuilt)), el('td', {}, move(r.close)), el('td', { class: 'mv-wide' }, move(r.next)), el('td', {}, move(r.week))]);
   return el('section', {},
     el('h3', {}, 'Every mover'),
     el('p', { class: 'quiet mv-note' }, 'Moves are from the stock\u2019s last scanned price before the open. Pick a stock to see its scan and news, or its chart if the day was rebuilt.'),
     el('div', { class: 'mv-scroll' }, el('table', { class: 'mv-table' },
       el('thead', {}, el('tr', {}, el('th', { scope: 'col', class: 'mv-left' }, 'Stock'), el('th', { scope: 'col', class: 'mv-left mv-wide' }, 'News'), el('th', { scope: 'col' }, 'Gap'),
-        el('th', { scope: 'col', class: 'mv-wide' }, 'Open'), el('th', { scope: 'col' }, 'Close'), el('th', { scope: 'col', class: 'mv-wide' }, '1 day later'), el('th', { scope: 'col' }, '5 days later'))),
+        el('th', { scope: 'col', class: 'mv-wide' }, 'Open'), el('th', { scope: 'col', class: 'mv-wide' }, 'The day'), el('th', { scope: 'col' }, 'Close'), el('th', { scope: 'col', class: 'mv-wide' }, '1 day later'), el('th', { scope: 'col' }, '5 days later'))),
       ...shown.map((d) => {
         const movers = rows.filter((r) => r.day === d);
         return el('tbody', {},
-          el('tr', { class: 'mv-day' }, el('th', { scope: 'rowgroup', colspan: 7 }, day(d), el('small', {}, ` ${plural(movers.length, 'mover')}${movers[0].rebuilt ? ', rebuilt' : ''}`))),
+          el('tr', { class: 'mv-day' }, el('th', { scope: 'rowgroup', colspan: 8 }, day(d), el('small', {}, ` ${plural(movers.length, 'mover')}${movers[0].rebuilt ? ', rebuilt' : ''}`))),
           ...movers.map((r) => el('tr', {},
             el('th', { scope: 'row' }, el('button', { class: 'mv-pick', 'data-key': `o-${d}-${r.symbol}`, title: `${r.name}, ${r.price.toFixed(2)} at ${r.time} New York`, onclick: () => (r.rebuilt ? openStock(r.symbol.replace('-', '.')) : openScan(r.scan_id, r.symbol)) }, r.symbol)),
             el('td', { class: 'mv-left mv-wide' }, r.category && r.category !== 'none' ? `${NEWS[r.news]}: ${r.category}` : NEWS[r.news]),

@@ -50,7 +50,7 @@ def answer(*periods):
 @pytest.fixture
 def yahoo(tmp_path, monkeypatch):
     """Yahoo's answers by symbol, chosen by the test. An exception as answer is raised."""
-    world = {"answers": {}, "asked": []}
+    world = {"answers": {}, "asked": [], "waited": []}
 
     def fetch(symbol):
         world["asked"].append(symbol)
@@ -62,6 +62,8 @@ def yahoo(tmp_path, monkeypatch):
     monkeypatch.setattr(estimates, "FOLDER", tmp_path / "Estimates")
     monkeypatch.setattr(estimates, "PAUSE", 0)
     monkeypatch.setattr(estimates, "fetch", fetch)
+    monkeypatch.setattr(estimates, "new_key", lambda: world["asked"].append("new key"))
+    monkeypatch.setattr(estimates.time, "sleep", lambda seconds: world["waited"].append(seconds) if seconds else None)
     return world
 
 
@@ -102,7 +104,7 @@ def test_the_first_save_of_a_day_stands_and_later_runs_fill_the_gaps(yahoo):
     yahoo["answers"] = {"GOOG": answer(period(eps=9.0)), "CME": answer(period(eps=2.5))}
     assert estimates.record(["GOOG", "CME"], lambda: at("2026-12-30 18:00")) == 1
     assert dict(zip(saved()["symbol"], saved()["eps"])) == {"GOOG": 3.24937, "CME": 2.5}
-    assert yahoo["asked"] == ["GOOG", "CME", "CME"]
+    assert yahoo["asked"] == ["GOOG", "CME", "new key", "CME", "CME"]
 
 
 def test_each_day_is_added_below_the_days_before(yahoo):
@@ -139,8 +141,32 @@ def test_it_stops_asking_when_yahoo_keeps_refusing(yahoo):
     symbols, notes = [f"S{i}" for i in range(50)], []
     yahoo["answers"] = {s: ConnectionError("too many requests") for s in symbols[3:]}
     assert estimates.record(symbols, morning, notes.append) == 3
-    assert len(yahoo["asked"]) == 3 + estimates.GIVE_UP
-    assert any("37 stocks" in n for n in notes)  # 50, less 3 saved and 10 refused
+    assert len(yahoo["asked"]) == 3 + estimates.GIVE_UP + 1 + estimates.GIVE_UP  # once more with a new key, and no third time
+    assert yahoo["waited"] == [estimates.REFUSED]
+    assert len(notes) == 2 and "47 stocks" in notes[-1] and "wait for the next run" in notes[-1]
+
+
+def test_a_refusal_that_passes_costs_nothing(yahoo, monkeypatch):
+    """31 December 2026: the library kept a refusal as its key, and every later request of the run failed."""
+    symbols, refused = [f"S{i}" for i in range(30)], ConnectionError("too many requests")
+    yahoo["answers"] = {s: refused for s in symbols[3:]}
+    monkeypatch.setattr(estimates, "new_key", yahoo["answers"].clear)
+    assert estimates.record(symbols, morning) == 30
+    assert sorted(saved()["symbol"]) == sorted(symbols) and yahoo["waited"] == [estimates.REFUSED]
+
+
+def test_stocks_without_estimates_are_no_refusal(yahoo):
+    """However many in a row: Yahoo did answer, so the others are asked for and nobody waits."""
+    symbols, notes = [f"S{i}" for i in range(30)], []
+    yahoo["answers"] = {s: {} for s in symbols[:25]}
+    assert estimates.record(symbols, morning, notes.append) == 5
+    assert yahoo["asked"] == symbols and yahoo["waited"] == []
+    assert len(notes) == 25 and all("Yahoo has none" in n for n in notes)
+
+
+def test_a_refusal_is_not_an_empty_answer(monkeypatch):
+    monkeypatch.setattr(estimates, "details", lambda symbol, part: {"trend": [symbol, part]})
+    assert estimates.fetch("GOOG") == {"trend": ["GOOG", "earningsTrend"]}
 
 
 def test_it_covers_the_users_stocks_the_trained_ones_and_the_reserved_ones_once_each():

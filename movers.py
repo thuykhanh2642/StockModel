@@ -17,6 +17,7 @@ from fastapi import APIRouter, Body, Header, HTTPException
 
 import pandas as pd
 
+import gap_history
 import retrivingStock
 
 # Added last, so the screener's own launch.py and tests can never shadow StockModel's files.
@@ -183,7 +184,8 @@ def scan_view(scans: list[dict], scan_id: int, settings: "Settings") -> dict:
     reason = reason.replace("Use Research remaining.", 'Choose "Write them up" to finish.')
     movers = [
         {
-            **quote_row(item["quote"]), "rank": item["rank"], "change": change,
+            **(shown := quote_row(item["quote"])), "rank": item["rank"], "change": change,
+            "history": None if shown["doubt"] is not None else gap_history.like(shown["price"], shown["gap"]),
             "watched": bool(item["quote"].get("watchlist")),
             "research": summary.research_label(item["analysis"]), "write_up": write_up(item, reason),
         }

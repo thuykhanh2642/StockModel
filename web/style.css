@@ -313,9 +313,58 @@ input[type="checkbox"]:disabled { cursor: default; opacity: .45; }
 .mv-pick { padding: 0; font-weight: 700; }
 .mv-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
 .mv-name + p { margin-top: var(--s1); }
-.mv-scroll { overflow-x: auto; }
+.mv-scroll { overflow: auto hidden; }
 .mv-include { display: inline-flex; align-items: center; gap: var(--s2); min-height: 32px; cursor: pointer; }
 .mv-note { max-width: 75ch; margin-top: var(--s2); }
+.mv-thin { display: none; }
+.mv-choices { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin-top: var(--s2); }
+.mv-choice { display: inline-flex; align-items: center; gap: var(--s2); color: var(--ink-2); }
+.mv-choice select { height: 36px; max-width: 100%; border: 1px solid var(--control); border-radius: var(--radius); background: var(--field); color: var(--ink); padding: 0 8px; }
+.mv-compare th:last-child, .mv-compare td:last-child { width: 34%; min-width: 180px; }
+.mv-compare .mv-all th, .mv-compare .mv-all td { border-top: 1px solid var(--ink-2); font-weight: 600; }
+.mv-zero { position: absolute; bottom: -2px; transform: translateX(-50%); }
+.mv-range { position: relative; height: 16px; }
+.mv-range i { position: absolute; top: 50%; }
+.mv-range .zero { top: -7px; bottom: -7px; width: 1px; background: var(--ink-2); opacity: .5; }
+.mv-range .reach { height: 4px; margin-top: -2px; border-radius: 2px; background: var(--ink-2); opacity: .55; }
+.mv-range .dot { width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--ink-2); box-shadow: 0 0 0 2px var(--ground); }
+.mv-range .dot.up { background: var(--rise); }
+.mv-range .dot.down { background: var(--fall); }
+.mv-plot { position: relative; margin-top: var(--s3); }
+.mv-day-chart { display: block; max-width: 100%; }
+.mv-day-chart text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mv-day-chart .name { fill: var(--ink); font-weight: 600; }
+.mv-day-chart line { stroke: var(--line); }
+.mv-day-chart .zero line { stroke: var(--ink-2); }
+.mv-day-chart .cross { stroke: var(--ink-2); }
+.mv-day-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.mv-day-chart .band { stroke: none; opacity: .16; }
+.mv-day-chart .dot { stroke: var(--ground); stroke-width: 2; }
+.mv-day-chart .line.rise { stroke: var(--rise); }
+.mv-day-chart .line.fall { stroke: var(--fall); }
+.mv-day-chart .band.rise, .mv-day-chart .dot.rise { fill: var(--rise); }
+.mv-day-chart .band.fall, .mv-day-chart .dot.fall { fill: var(--fall); }
+.mv-day-chart .hit { fill: transparent; }
+.mv-tip { position: absolute; top: 4px; width: 250px; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); pointer-events: none; }
+.mv-tip small { color: var(--ink-2); }
+.mv-tip i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
+.mv-tip .rise { background: var(--rise); }
+.mv-tip .fall { background: var(--fall); }
+.mv-as-table { margin-top: var(--s2); }
+.mv-as-table summary { cursor: pointer; color: var(--ink-2); min-height: 32px; }
+.mv-health summary { cursor: pointer; min-height: 32px; }
+.mv-checks, .mv-checks ul { list-style: none; margin: 0; padding: 0; }
+.mv-checks > li { display: flex; gap: var(--s2); padding: var(--s2) 0; border-top: 1px solid var(--line); max-width: 90ch; }
+.mv-checks > li > span { flex: none; width: 1em; font-weight: 700; text-align: center; }
+.mv-checks .good > span { color: var(--rise-text); }
+.mv-checks .gap > span { color: var(--fall-text); }
+.mv-checks ul { color: var(--ink-2); }
+.mv-spark { display: block; margin-left: auto; }
+.mv-spark line { stroke: var(--line); }
+.mv-spark path { fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linejoin: round; }
+.mv-spark circle { fill: var(--ink-2); }
+.mv-spark .up { fill: var(--rise); }
+.mv-spark .down { fill: var(--fall); }
 .mv-over th { text-align: right; padding-bottom: 0; border-bottom: 0; color: var(--ink); font-weight: 600; }
 .mv-over td { border-bottom: 0; }
 .mv-table .mv-day th { padding-top: var(--s4); font-weight: 700; color: var(--heading); }
@@ -349,6 +398,9 @@ input[type="checkbox"]:disabled { cursor: default; opacity: .45; }
 .pop p.down { color: var(--fall-text); }
 
 /* ---------- smaller screens ---------- */
+/* The details beside the table name the time too. Below 1000px they go under it, or neither would fit. */
+@media (max-width: 1280px) { .mv-time { display: none; } }
+@media (max-width: 1000px) { .mv-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1180px) {
   .app, .app.no-panel, .app.on-movers { grid-template-columns: 220px minmax(0, 1fr); height: auto; min-height: 100dvh; align-items: start; }
   .rail { position: sticky; top: 0; height: 100dvh; grid-row: 1 / span 2; }
@@ -363,6 +415,7 @@ input[type="checkbox"]:disabled { cursor: default; opacity: .45; }
   .movers { padding: var(--s3) var(--s4) var(--s6); }
   .mv-grid { grid-template-columns: minmax(0, 1fr); }
   .mv-wide, .mv-over { display: none; }
+  .mv-thin { display: block; }
   .mv-groups th { white-space: normal; }
   .mv-story { position: static; scroll-margin-top: 110px; border-top: 1px solid var(--line); padding-top: var(--s4); }
   .mv-pick { min-height: 30px; }
