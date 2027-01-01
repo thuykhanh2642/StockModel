@@ -1,4 +1,4 @@
-"""Update prices, record today's forecasts, follow up the movers and save analysts' estimates, without the page.
+"""Update prices, record today's forecasts, follow up the movers, save analysts' estimates and borrowing fees, without the page.
 
     python record_forecasts.py
 
@@ -24,6 +24,7 @@ def attempt(work, trouble: str):
 
 def main() -> None:
     import beat_market
+    import borrowing
     import estimates
     import intraday
     import market
@@ -49,6 +50,9 @@ def main() -> None:
     if recorded is not None:
         print(f"{recorded} forecasts recorded in {server.forecasts.LOG.parent}")
     # From here on nothing has a deadline, so nothing below can delay a forecast.
+    fees = attempt(lambda: borrowing.record(note=print), "The borrowing fees could not be saved")  # first: in the morning run from before the open
+    if fees:
+        print(f"Borrowing fees saved: {fees}")
     def follow_movers():
         followed = attempt(outcomes.record, "The movers could not be followed up")
         if followed is not None:

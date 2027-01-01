@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import beat_market  # noqa: E402
+import borrowing  # noqa: E402
 import estimates  # noqa: E402
 import record_forecasts  # noqa: E402
 import server  # noqa: E402
@@ -233,6 +234,21 @@ def test_the_scheduled_run_saves_estimates_after_the_forecasts(run, monkeypatch,
     record_forecasts.main()
     assert run[0] == "forecasts" and "GOGO" in run[1] and "PSA" in run[1]
     assert "170" in capsys.readouterr().out
+
+
+def test_the_scheduled_run_saves_the_borrowing_fees_between_the_forecasts_and_the_estimates(run, monkeypatch, capsys):
+    """Nothing may delay a forecast, and the morning's list should be from before the open."""
+    monkeypatch.setattr(borrowing, "record", lambda note: run.append("fees") or "2027-01-04_0918.csv.xz")
+    monkeypatch.setattr(estimates, "record", lambda symbols, now, note: run.append("estimates") or 170)
+    record_forecasts.main()
+    assert run == ["forecasts", "fees", "estimates"] and "2027-01-04_0918" in capsys.readouterr().out
+
+
+def test_trouble_with_the_borrowing_fees_stops_nothing_else(run, monkeypatch, capsys):
+    monkeypatch.setattr(estimates, "record", lambda symbols, now, note: 170)
+    record_forecasts.main()  # the broker refuses every test
+    out = capsys.readouterr().out
+    assert "borrowing fees could not be saved" in out and "no test goes online" in out and "170" in out
 
 
 def test_the_scheduled_run_backs_up_even_when_saving_failed(run, monkeypatch, capsys):

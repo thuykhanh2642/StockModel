@@ -53,6 +53,8 @@ It takes some minutes and about 11,000 requests. On a trading day it only runs a
 
 The same run also saves analysts' earnings and sales estimates to `Estimates/`, once a day, for about 180 stocks. Yahoo keeps only 90 days of them, so a missed day is hard to get back. If Yahoo refuses, the run waits three minutes and tries once more. No model uses them yet: they are being collected to test later. The folder is not in this repository. If you make it a private git repository of its own, with a remote, each run also commits and pushes it.
 
+Each run also saves the list of shares that Interactive Brokers can lend for short selling, with their fees, to `Estimates/Borrowing/` (`borrowing.py` explains it). The list only shows the present, so a missed day is gone. It is one broker's indication, no model uses it, and the broker allows copies for your own, non-commercial use only: never publish that folder.
+
 ## Layout
 
 | Path | What it is |
@@ -71,6 +73,7 @@ The same run also saves analysts' earnings and sales estimates to `Estimates/`, 
 | `health.py` | What is missing or odd in the movers' record |
 | `gap_history.py`, `DATA/gap_history.json` | How stocks went on after gaps like a mover's, 2016 to 2026 |
 | `estimates.py` | Saves analysts' estimates every day, for a later test |
+| `borrowing.py` | Saves twice a day which shares could be borrowed to sell short, and at what fee |
 | `Backup/`, `Earnings/`, `Forecasts/`, `saved_models/`, `ResultsCSV/` | Saved data, forecasts and models |
 | `screener/` | The premarket screener. The Movers page uses its code, and it still runs as its own app: see `screener/README.md` |
 | `research/` | The 17 direction tests and the tests of premarket movers: rules, code and results. The app only uses the table in `gap_history.json`, which was made there |
