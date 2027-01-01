@@ -1,0 +1,20 @@
+corrected on 31 December 2026, see the end of the rules file. The first run is below
+
+rules 5a21d006e50c5070 | frozen model 3217530c4c90147c | mixed up
+movers with controls a year: {2007: 2001, 2008: 3457, 2009: 3369, 2010: 2050, 2011: 2254, 2012: 2018, 2013: 2047, 2014: 2466, 2015: 2231} | groups the table does not know: 0
+inputs missing: {'5 days before': '0.0%', '20 days before': '0.3%'}
+15357 movers on 1046 days
+ranks, 95% ranges: trees -0.021 [-0.036, -0.005] | table +0.000 [-0.015, +0.016] | ridge -0.014 [-0.029, +0.002]
+trees minus table  -0.021 [-0.041, -0.002], better in 3 of 9 years
+marks: ['NO', 'NO', 'NO'] -> NOT CONFIRMED
+
+
+========== first run, before the correction ==========
+
+rules 6118f34a952b76e7 | frozen model 3217530c4c90147c | mixed up
+movers with controls a year: {2007: 2001, 2008: 3458, 2009: 3370, 2010: 2051, 2011: 2254, 2012: 2018, 2013: 2048, 2014: 2467, 2015: 2231} | groups the table does not know: 0
+inputs missing: {'5 days before': '0.0%', '20 days before': '0.3%'}
+15362 movers on 1046 days
+ranks, 95% ranges: trees -0.004 [-0.020, +0.014] | table +0.001 [-0.015, +0.018] | ridge +0.010 [-0.007, +0.026]
+trees minus table  -0.005 [-0.026, +0.017], better in 3 of 9 years
+marks: ['NO', 'NO', 'NO'] -> NOT CONFIRMED

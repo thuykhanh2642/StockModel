@@ -1,0 +1,26 @@
+corrected on 31 December 2026, see the end of the rules file. The first run is below
+
+average of the movers minus the average of their controls, from the close to 5 days later, 95% ranges
+  all cheap movers     -1.9 [-2.3, -1.4]   outer 2% cut off -2.7 [-3.0, -2.3]   16562 movers, own move above +50%: 2.4%
+  gap under 20%        -1.2 [-1.6, -0.8]   outer 2% cut off -1.8 [-2.1, -1.5]   12834 movers, own move above +50%: 1.9%
+  gap 20% to 50%       -2.9 [-4.2, -1.4]   outer 2% cut off -3.9 [-4.8, -2.8]   2815 movers, own move above +50%: 3.8%
+  gap 50% and more     -8.6 [-11.1, -5.8]   outer 2% cut off -10.2 [-12.0, -7.9]   913 movers, own move above +50%: 5.6%
+  50% and more, up     -10.0 [-13.2, -6.5]   outer 2% cut off -11.6 [-14.0, -9.0]   766 movers, own move above +50%: 5.9%
+  2025 and 2026        -3.4 [-4.4, -2.4]   outer 2% cut off -4.4 [-5.2, -3.6]   3759 movers, own move above +50%: 3.2%
+  50% and more, average by year: {2016: {'mean': 5.5, 'size': 9}, 2017: {'mean': -21.9, 'size': 13}, 2018: {'mean': -7.7, 'size': 18}, 2019: {'mean': -12.0, 'size': 24}, 2020: {'mean': -16.0, 'size': 117}, 2021: {'mean': -4.2, 'size': 51}, 2022: {'mean': -2.3, 'size': 53}, 2023: {'mean': -8.0, 'size': 69}, 2024: {'mean': -8.9, 'size': 165}, 2025: {'mean': -8.9, 'size': 218}, 2026: {'mean': -5.9, 'size': 176}}
+
+middle of every two months: 129 of them, lowest -8.8 (2025-01), 89% below 0, a tenth below -5.3
+
+
+========== first run, before the correction ==========
+
+average of the movers minus the average of their controls, from the close to 5 days later, 95% ranges
+  all cheap movers     -1.9 [-2.3, -1.4]   outer 2% cut off -2.7 [-3.0, -2.3]   16582 movers, own move above +50%: 2.4%
+  gap under 20%        -1.2 [-1.6, -0.9]   outer 2% cut off -1.8 [-2.1, -1.5]   12854 movers, own move above +50%: 1.9%
+  gap 20% to 50%       -2.9 [-4.2, -1.4]   outer 2% cut off -3.9 [-4.8, -2.8]   2815 movers, own move above +50%: 3.8%
+  gap 50% and more     -8.6 [-11.1, -5.8]   outer 2% cut off -10.2 [-12.0, -7.9]   913 movers, own move above +50%: 5.6%
+  50% and more, up     -10.0 [-13.2, -6.5]   outer 2% cut off -11.6 [-14.0, -9.0]   766 movers, own move above +50%: 5.9%
+  2025 and 2026        -3.4 [-4.4, -2.4]   outer 2% cut off -4.4 [-5.2, -3.6]   3767 movers, own move above +50%: 3.2%
+  50% and more, average by year: {2016: {'mean': 5.5, 'size': 9}, 2017: {'mean': -21.9, 'size': 13}, 2018: {'mean': -7.7, 'size': 18}, 2019: {'mean': -12.0, 'size': 24}, 2020: {'mean': -16.0, 'size': 117}, 2021: {'mean': -4.2, 'size': 51}, 2022: {'mean': -2.3, 'size': 53}, 2023: {'mean': -8.0, 'size': 69}, 2024: {'mean': -8.9, 'size': 165}, 2025: {'mean': -8.9, 'size': 218}, 2026: {'mean': -5.9, 'size': 176}}
+
+middle of every two months: 129 of them, lowest -8.8 (2025-01), 89% below 0, a tenth below -5.3

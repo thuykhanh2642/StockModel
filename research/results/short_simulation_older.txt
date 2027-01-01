@@ -1,0 +1,44 @@
+rules 3a7b7279e04358f6
+7828 trades from 01 Feb 2007 to 30 Oct 2015, 7 more left out for a split before the end
+
+all cheap movers: 7828 trades, 895 a year
+  a trade before costs: average -0.1% [-1.1%, +0.7%], middle +1.3%, 54% gained
+  lost more than half 1.8%, more than was put in 0.2%, worst -187%
+  average after costs       fee      0%     50%    100%    300%   nothing left at a fee of
+    buying and selling 1%         -1.1%   -2.1%   -3.1%   -7.1%   any
+    buying and selling 2%         -2.1%   -3.1%   -4.1%   -8.1%   any
+    buying and selling 4%         -4.1%   -5.1%   -6.1%  -10.1%   any
+  without costs: -0.1% [-1.1%, +0.7%] a trade; money -18% in all, deepest fall -56% (Jan 2011), longest time below a high 7.0 years, worst day -8.7%
+    by year: 2007 +11%, 2008 -10%, 2009 -41%, 2010 -7%, 2011 +14%, 2012 +0%, 2013 +2%, 2014 +15%, 2015 +12%
+  2% and 100% a year: -4.1% [-5.1%, -3.3%] a trade; money -96% in all, deepest fall -97% (Nov 2015), longest time below a high 8.5 years, worst day -9.6%
+    by year: 2007 -3%, 2008 -40%, 2009 -70%, 2010 -33%, 2011 -16%, 2012 -25%, 2013 -23%, 2014 -21%, 2015 -20%
+  the same, given up after a close 50% against: -4.2% [-5.2%, -3.4%] a trade; money -97% in all, deepest fall -97% (Nov 2015), longest time below a high 8.5 years, worst day -9.2%
+    by year: 2007 -3%, 2008 -41%, 2009 -71%, 2010 -33%, 2011 -16%, 2012 -25%, 2013 -25%, 2014 -23%, 2015 -21%
+
+gaps of 20% and more: 542 trades, 62 a year
+  a trade before costs: average +0.5% [-1.7%, +2.8%], middle +3.6%, 58% gained
+  lost more than half 3.7%, more than was put in 0.6%, worst -140%
+  average after costs       fee      0%     50%    100%    300%   nothing left at a fee of
+    buying and selling 1%         -0.5%   -1.5%   -2.4%   -6.3%   any
+    buying and selling 2%         -1.5%   -2.5%   -3.4%   -7.3%   any
+    buying and selling 4%         -3.5%   -4.5%   -5.4%   -9.3%   any
+  without costs: +0.5% [-1.7%, +2.8%] a trade; money +2% in all, deepest fall -9% (Mar 2009), longest time below a high 6.1 years, worst day -2.9%
+    by year: 2007 +0%, 2008 -3%, 2009 -3%, 2010 +1%, 2011 +1%, 2012 +1%, 2013 +2%, 2014 +4%, 2015 +1%
+  2% and 100% a year: -3.4% [-5.7%, -1.1%] a trade; money -17% in all, deepest fall -19% (Aug 2015), longest time below a high 7.1 years, worst day -3.1%
+    by year: 2007 -0%, 2008 -7%, 2009 -7%, 2010 -1%, 2011 -1%, 2012 -1%, 2013 -0%, 2014 +1%, 2015 -1%
+  the same, given up after a close 50% against: -3.7% [-6.0%, -1.3%] a trade; money -18% in all, deepest fall -20% (Aug 2015), longest time below a high 7.1 years, worst day -3.1%
+    by year: 2007 -0%, 2008 -8%, 2009 -8%, 2010 -1%, 2011 -1%, 2012 -1%, 2013 -0%, 2014 +0%, 2015 -1%
+
+gaps of 50% and more: 62 trades, 7 a year
+  a trade before costs: average +0.8% [-7.3%, +8.1%], middle +6.4%, 65% gained
+  lost more than half 6.5%, more than was put in 0.0%, worst -75%
+  average after costs       fee      0%     50%    100%    300%   nothing left at a fee of
+    buying and selling 1%         -0.2%   -1.1%   -2.1%   -6.0%   any
+    buying and selling 2%         -1.1%   -2.1%   -3.1%   -7.0%   any
+    buying and selling 4%         -3.1%   -4.1%   -5.1%   -9.0%   any
+  without costs: +0.8% [-7.3%, +8.1%] a trade; money +1% in all, deepest fall -3% (Apr 2009), longest time below a high 6.0 years, worst day -1.2%
+    by year: 2007 +0%, 2008 -0%, 2009 -1%, 2010 +0%, 2011 +0%, 2012 +0%, 2013 +1%, 2014 +1%, 2015 -0%
+  2% and 100% a year: -3.1% [-11.4%, +4.3%] a trade; money -2% in all, deepest fall -4% (Apr 2009), longest time below a high 7.1 years, worst day -1.2%
+    by year: 2007 -0%, 2008 -1%, 2009 -1%, 2010 -0%, 2011 +0%, 2012 +0%, 2013 +1%, 2014 +0%, 2015 -0%
+  the same, given up after a close 50% against: -4.3% [-14.2%, +3.7%] a trade; money -3% in all, deepest fall -4% (Apr 2009), longest time below a high 7.1 years, worst day -1.2%
+    by year: 2007 -0%, 2008 -1%, 2009 -2%, 2010 -0%, 2011 +0%, 2012 +0%, 2013 +1%, 2014 -0%, 2015 -0%

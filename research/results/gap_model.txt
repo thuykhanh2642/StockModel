@@ -1,0 +1,32 @@
+corrected on 31 December 2026, see the end of the rules file. The first run is below
+
+rules d0eb3ef9aa7ab178 
+30836 movers on 1897 days from 2019 on
+ranks, 95% ranges: trees +0.126 [+0.112, +0.139] | table +0.085 [+0.071, +0.099] | ridge +0.110 [+0.096, +0.123]
+trees minus table  +0.041 [+0.028, +0.053], better in 8 of 8 years
+marks: ['yes', 'yes', 'yes'] -> CANDIDATE
+
+for understanding only
+by year, trees and table: {2019: (np.float64(0.042), np.float64(0.013)), 2020: (np.float64(0.132), np.float64(0.115)), 2021: (np.float64(0.167), np.float64(0.099)), 2022: (np.float64(0.08), np.float64(0.045)), 2023: (np.float64(0.105), np.float64(0.067)), 2024: (np.float64(0.116), np.float64(0.086)), 2025: (np.float64(0.183), np.float64(0.133)), 2026: (np.float64(0.171), np.float64(0.109))}
+  trees, all: worst fifth -4.0 points against similar stocks, best fifth +0.7
+  trees, under $5: worst fifth -4.0 points against similar stocks, best fifth +1.3
+  table, all: worst fifth -2.8 points against similar stocks, best fifth +0.3
+  table, under $5: worst fifth -2.5 points against similar stocks, best fifth +0.7
+inputs that matter most in 2024 to 2026: {'5 days before': 0.0119, 'volume': 0.0068, 'gaps in 20 days': 0.0067, 'split in 60 days': 0.0031, 'usual swing': 0.0027, 'open to close': 0.0026}
+
+
+========== first run, before the correction ==========
+
+rules 4ebb39c81f13f0ad 
+30883 movers on 1898 days from 2019 on
+ranks, 95% ranges: trees +0.121 [+0.108, +0.135] | table +0.084 [+0.070, +0.098] | ridge +0.110 [+0.097, +0.123]
+trees minus table  +0.037 [+0.025, +0.049], better in 8 of 8 years
+marks: ['yes', 'yes', 'yes'] -> CANDIDATE
+
+for understanding only
+by year, trees and table: {2019: (np.float64(0.036), np.float64(0.013)), 2020: (np.float64(0.131), np.float64(0.115)), 2021: (np.float64(0.162), np.float64(0.097)), 2022: (np.float64(0.07), np.float64(0.045)), 2023: (np.float64(0.103), np.float64(0.064)), 2024: (np.float64(0.112), np.float64(0.086)), 2025: (np.float64(0.177), np.float64(0.132)), 2026: (np.float64(0.169), np.float64(0.109))}
+  trees, all: worst fifth -3.9 points against similar stocks, best fifth +0.6
+  trees, under $5: worst fifth -3.8 points against similar stocks, best fifth +0.8
+  table, all: worst fifth -2.8 points against similar stocks, best fifth +0.3
+  table, under $5: worst fifth -2.5 points against similar stocks, best fifth +0.4
+inputs that matter most in 2024 to 2026: {'5 days before': 0.0084, 'gaps in 20 days': 0.0067, 'volume': 0.0045, 'open to close': 0.0017, 'split in 60 days': 0.0016, 'size of gap': 0.0015}

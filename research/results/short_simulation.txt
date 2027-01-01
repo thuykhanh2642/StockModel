@@ -1,0 +1,44 @@
+rules 3a7b7279e04358f6
+21673 trades from 01 Feb 2016 to 23 Oct 2026, 46 more left out for a split before the end
+
+all cheap movers: 21673 trades, 2020 a year
+  a trade before costs: average +2.0% [+1.3%, +2.7%], middle +4.1%, 62% gained
+  lost more than half 2.8%, more than was put in 0.8%, worst -553%
+  average after costs       fee      0%     50%    100%    300%   nothing left at a fee of
+    buying and selling 1%         +1.0%   +0.0%   -1.0%   -4.9%   52% a year
+    buying and selling 2%         +0.0%   -1.0%   -1.9%   -5.9%   2% a year
+    buying and selling 4%         -1.9%   -2.9%   -3.9%   -7.9%   any
+  without costs: +2.0% [+1.3%, +2.7%] a trade; money +5504% in all, deepest fall -36% (Feb 2021), longest time below a high 1.7 years, worst day -11.9%
+    by year: 2016 -12%, 2017 +14%, 2018 +29%, 2019 +5%, 2020 +31%, 2021 -3%, 2022 +58%, 2023 +51%, 2024 +52%, 2025 +235%, 2026 +166%
+  2% and 100% a year: -1.9% [-2.6%, -1.3%] a trade; money -99% in all, deepest fall -99% (Dec 2024), longest time below a high 10.7 years, worst day -12.5%
+    by year: 2016 -44%, 2017 -32%, 2018 -31%, 2019 -41%, 2020 -52%, 2021 -53%, 2022 -37%, 2023 -43%, 2024 -43%, 2025 +23%, 2026 +15%
+  the same, given up after a close 50% against: -2.0% [-2.7%, -1.4%] a trade; money -99% in all, deepest fall -99% (Aug 2026), longest time below a high 10.7 years, worst day -12.4%
+    by year: 2016 -45%, 2017 -31%, 2018 -34%, 2019 -41%, 2020 -58%, 2021 -51%, 2022 -36%, 2023 -45%, 2024 -42%, 2025 +6%, 2026 +27%
+
+gaps of 20% and more: 4969 trades, 463 a year
+  a trade before costs: average +4.9% [+3.5%, +6.2%], middle +8.8%, 68% gained
+  lost more than half 4.4%, more than was put in 1.5%, worst -553%
+  average after costs       fee      0%     50%    100%    300%   nothing left at a fee of
+    buying and selling 1%         +3.9%   +3.0%   +2.0%   -1.9%   203% a year
+    buying and selling 2%         +2.9%   +2.0%   +1.0%   -2.9%   152% a year
+    buying and selling 4%         +1.0%   +0.0%   -0.9%   -4.8%   51% a year
+  without costs: +4.9% [+3.5%, +6.2%] a trade; money +966% in all, deepest fall -17% (Dec 2024), longest time below a high 0.8 years, worst day -9.0%
+    by year: 2016 +2%, 2017 +13%, 2018 +13%, 2019 +9%, 2020 +44%, 2021 +0%, 2022 +5%, 2023 +26%, 2024 +18%, 2025 +110%, 2026 +60%
+  2% and 100% a year: +1.0% [-0.4%, +2.3%] a trade; money +55% in all, deepest fall -31% (Dec 2024), longest time below a high 5.6 years, worst day -9.5%
+    by year: 2016 -2%, 2017 +7%, 2018 +5%, 2019 +2%, 2020 +9%, 2021 -14%, 2022 -7%, 2023 +8%, 2024 -10%, 2025 +43%, 2026 +13%
+  the same, given up after a close 50% against: +0.8% [-0.5%, +2.0%] a trade; money +40% in all, deepest fall -35% (Dec 2024), longest time below a high 6.5 years, worst day -8.5%
+    by year: 2016 -2%, 2017 +7%, 2018 +6%, 2019 +2%, 2020 +3%, 2021 -13%, 2022 -8%, 2023 +4%, 2024 -9%, 2025 +29%, 2026 +23%
+
+gaps of 50% and more: 1178 trades, 110 a year
+  a trade before costs: average +9.4% [+6.9%, +11.6%], middle +14.7%, 74% gained
+  lost more than half 5.3%, more than was put in 2.0%, worst -553%
+  average after costs       fee      0%     50%    100%    300%   nothing left at a fee of
+    buying and selling 1%         +8.5%   +7.5%   +6.6%   +2.8%   450% a year
+    buying and selling 2%         +7.5%   +6.6%   +5.6%   +1.9%   399% a year
+    buying and selling 4%         +5.6%   +4.7%   +3.7%   -0.0%   298% a year
+  without costs: +9.4% [+6.9%, +11.6%] a trade; money +199% in all, deepest fall -6% (Dec 2024), longest time below a high 0.9 years, worst day -5.6%
+    by year: 2016 +1%, 2017 +6%, 2018 +3%, 2019 +4%, 2020 +19%, 2021 +1%, 2022 +3%, 2023 +9%, 2024 +18%, 2025 +33%, 2026 +24%
+  2% and 100% a year: +5.6% [+3.1%, +7.9%] a trade; money +92% in all, deepest fall -8% (Dec 2024), longest time below a high 2.0 years, worst day -5.8%
+    by year: 2016 -0%, 2017 +5%, 2018 +1%, 2019 +3%, 2020 +13%, 2021 -2%, 2022 +1%, 2023 +5%, 2024 +10%, 2025 +20%, 2026 +13%
+  the same, given up after a close 50% against: +5.4% [+2.8%, +7.9%] a trade; money +88% in all, deepest fall -10% (Dec 2024), longest time below a high 2.3 years, worst day -5.8%
+    by year: 2016 -0%, 2017 +5%, 2018 +1%, 2019 +3%, 2020 +11%, 2021 -1%, 2022 +1%, 2023 +3%, 2024 +11%, 2025 +19%, 2026 +14%

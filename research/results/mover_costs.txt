@@ -1,0 +1,36 @@
+corrected on 31 December 2026, see the end of the rules file. The first run is below
+
+334 cheap movers on 36 days, sold short at 09:50 and bought back at the close 5 trading days later
+before costs: average +14.8%, middle +15.9%, 75% gained. Worst five [-111.0, -105.0, -100.0, -96.0, -88.0]
+on the way: 10% rose more than 50% against it, 4% more than 100%
+spread between buyers and sellers, estimated from the 5-minute prices: middle 1.0%, a quarter above 1.8%
+traded from 09:50 to 10:20: middle $1,159,712, a quarter below $146,679
+
+average gain in percent after the spread and the fee for borrowing the shares (a year, 7 days charged)
+borrowing fee           0%       50%      150%      300%      600%
+spread as is         +13.5     +12.6     +10.6      +7.8      +2.0
+spread doubled       +12.3     +11.3      +9.4      +6.5      +0.8
+with every position closed at 50% against it: average +12.2% before costs, 10% stopped
+days: 78% gained on average, worst day -17%
+
+NOT KNOWN HERE: whether the shares could be borrowed at all, and at what fee. For stocks like these that is often not possible,
+and it is hardest for just the ones that fall most. Yahoo has no such data, so no simulation can settle it.
+
+
+========== first run, before the correction ==========
+
+335 cheap movers on 36 days, sold short at 09:50 and bought back at the close 5 trading days later
+before costs: average +14.5%, middle +16.0%, 75% gained. Worst five [-111.0, -105.0, -100.0, -96.0, -88.0]
+on the way: 10% rose more than 50% against it, 4% more than 100%
+spread between buyers and sellers, estimated from the 5-minute prices: middle 1.0%, a quarter above 1.8%
+traded from 09:50 to 10:20: middle $1,127,454, a quarter below $150,066
+
+average gain in percent after the spread and the fee for borrowing the shares (a year, 7 days charged)
+borrowing fee           0%       50%      150%      300%      600%
+spread as is         +13.3     +12.3     +10.4      +7.5      +1.8
+spread doubled       +12.0     +11.1      +9.2      +6.3      +0.5
+with every position closed at 50% against it: average +12.0% before costs, 10% stopped
+days: 78% gained on average, worst day -17%
+
+NOT KNOWN HERE: whether the shares could be borrowed at all, and at what fee. For stocks like these that is often not possible,
+and it is hardest for just the ones that fall most. Yahoo has no such data, so no simulation can settle it.

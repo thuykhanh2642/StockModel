@@ -1,0 +1,17 @@
+corrected on 31 December 2026, see the end of the rules file. The first run is below
+
+rules d2eee23e354f32a3
+40201 movers with controls on 2699 days, 16562 of them under $5 on 2650 days, middle number of controls 41
+cheap movers a year: {2016: 731, 2017: 829, 2018: 974, 2019: 1027, 2020: 1943, 2021: 1460, 2022: 1970, 2023: 1946, 2024: 1923, 2025: 2137, 2026: 1622}
+stocks with prices, first day of each year: {2016: 3009, 2017: 3143, 2018: 3327, 2019: 3514, 2020: 3672, 2021: 4002, 2022: 4462, 2023: 4591, 2024: 4773, 2025: 5075, 2026: 5424}
+days on which the choice needed the future: 0 of 900
+pretend movers, 40 times: 0 passed, their middle between -0.17 and +0.17
+
+
+========== first run, before the correction ==========
+
+rules c7b274d902d90527
+40240 movers with controls on 2699 days, 16582 of them under $5 on 2650 days, middle number of controls 41
+cheap movers a year: {2016: 732, 2017: 829, 2018: 974, 2019: 1028, 2020: 1945, 2021: 1464, 2022: 1972, 2023: 1947, 2024: 1924, 2025: 2143, 2026: 1624}
+stocks with prices, first day of each year: {2016: 3009, 2017: 3143, 2018: 3327, 2019: 3514, 2020: 3672, 2021: 4002, 2022: 4462, 2023: 4591, 2024: 4773, 2025: 5075, 2026: 5424}
+pretend movers, 40 times: 0 passed, their middle between +0.00 and +0.07

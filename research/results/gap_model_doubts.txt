@@ -1,0 +1,30 @@
+corrected on 31 December 2026, see the end of the rules file. The first run is below
+
+as tested: +0.126 [+0.112, +0.139]
+the same forecasts, outcome from the NEXT day's close on, so no price is in both: +0.094 [+0.081, +0.107]
+only what is known at the open: +0.105 [+0.091, +0.119]
+  and from the next close on: +0.080 [+0.066, +0.093]
+only stocks that trade $1 million a day or more: +0.105 [+0.089, +0.119] (80% of the movers)
+against the stock's own move, without controls: +0.147 [+0.133, +0.161]
+on stocks it never learned from: +0.105 [+0.093, +0.118]
+
+what it goes on, average against similar stocks (outcome cut at 100 points):
+  5 days before {'(-0.796, -0.0689]': '-0.0', '(-0.0689, -0.0115]': '-0.2', '(-0.0115, 0.0314]': '-0.2', '(0.0314, 0.116]': '-0.2', '(0.116, 4.101]': '-1.5'}
+  gaps in 20 days {'(-1, 0]': '+0.0', '(0, 1]': '-1.4', '(1, 3]': '-2.9', '(3, 20]': '-2.5'}
+  volume against the usual {'(0.0008799999999999999, 1.35]': '+0.1', '(1.35, 2.701]': '+0.1', '(2.701, 4.551]': '+0.2', '(4.551, 8.616]': '-0.2', '(8.616, 3569.064]': '-2.2'}
+
+
+========== first run, before the correction ==========
+
+as tested: +0.121 [+0.108, +0.135]
+the same forecasts, outcome from the NEXT day's close on, so no price is in both: +0.089 [+0.076, +0.103]
+only what is known at the open: +0.106 [+0.093, +0.120]
+  and from the next close on: +0.083 [+0.069, +0.097]
+only stocks that trade $1 million a day or more: +0.101 [+0.085, +0.116] (80% of the movers)
+against the stock's own move, without controls: +0.145 [+0.131, +0.159]
+on stocks it never learned from: +0.106 [+0.093, +0.118]
+
+what it goes on, average against similar stocks (outcome cut at 100 points):
+  5 days before {'(-0.796, -0.069]': '-0.0', '(-0.069, -0.0115]': '-0.2', '(-0.0115, 0.0314]': '-0.2', '(0.0314, 0.116]': '-0.2', '(0.116, 4.101]': '-1.5'}
+  gaps in 20 days {'(-1, 0]': '+0.0', '(0, 1]': '-1.4', '(1, 3]': '-3.0', '(3, 20]': '-2.4'}
+  volume against the usual {'(0.0008799999999999999, 1.35]': '+0.0', '(1.35, 2.7]': '+0.1', '(2.7, 4.549]': '+0.2', '(4.549, 8.61]': '-0.2', '(8.61, 3569.064]': '-2.2'}

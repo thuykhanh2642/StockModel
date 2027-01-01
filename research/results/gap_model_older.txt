@@ -1,0 +1,36 @@
+corrected on 31 December 2026, see the end of the rules file. The first run is below
+
+rules 5a21d006e50c5070 | frozen model 3217530c4c90147c 
+15357 movers on 1046 days
+ranks, 95% ranges: trees +0.044 [+0.027, +0.062] | table +0.028 [+0.009, +0.046] | ridge +0.006 [-0.012, +0.024]
+trees minus table  +0.017 [-0.004, +0.039], better in 6 of 9 years
+marks: ['yes', 'NO', 'NO'] -> NOT CONFIRMED
+
+for understanding only
+by year, trees and table: {2007: (0.115, 0.039), 2008: (0.015, 0.022), 2009: (0.052, 0.006), 2010: (0.007, 0.054), 2011: (0.06, 0.039), 2012: (-0.012, 0.009), 2013: (0.022, 0.017), 2014: (0.077, 0.043), 2015: (0.066, 0.046)}
+  trees, all: worst fifth -0.2 points against similar stocks, best fifth +0.8
+  trees, under $5: worst fifth +0.6 points against similar stocks, best fifth +1.5
+  table, all: worst fifth +0.0 points against similar stocks, best fifth +0.4
+  table, under $5: worst fifth +0.4 points against similar stocks, best fifth +0.8
+  ridge, all: worst fifth +0.4 points against similar stocks, best fifth +0.3
+  ridge, under $5: worst fifth +0.8 points against similar stocks, best fifth +0.8
+outcome from the next day's close on: {'trees': '+0.022 [+0.004, +0.040]', 'table': '+0.020 [+0.001, +0.037]', 'ridge': '+0.007 [-0.012, +0.025]'}
+
+
+========== first run, before the correction ==========
+
+rules 6118f34a952b76e7 | frozen model 3217530c4c90147c 
+15362 movers on 1046 days
+ranks, 95% ranges: trees +0.045 [+0.027, +0.062] | table +0.028 [+0.009, +0.046] | ridge +0.006 [-0.012, +0.024]
+trees minus table  +0.017 [-0.004, +0.039], better in 6 of 9 years
+marks: ['yes', 'NO', 'NO'] -> NOT CONFIRMED
+
+for understanding only
+by year, trees and table: {2007: (0.115, 0.039), 2008: (0.015, 0.023), 2009: (0.052, 0.006), 2010: (0.01, 0.054), 2011: (0.06, 0.039), 2012: (-0.012, 0.009), 2013: (0.024, 0.017), 2014: (0.077, 0.043), 2015: (0.066, 0.046)}
+  trees, all: worst fifth -0.2 points against similar stocks, best fifth +0.8
+  trees, under $5: worst fifth +0.6 points against similar stocks, best fifth +1.6
+  table, all: worst fifth +0.0 points against similar stocks, best fifth +0.4
+  table, under $5: worst fifth +0.4 points against similar stocks, best fifth +0.8
+  ridge, all: worst fifth +0.4 points against similar stocks, best fifth +0.3
+  ridge, under $5: worst fifth +0.8 points against similar stocks, best fifth +0.8
+outcome from the next day's close on: {'trees': '+0.022 [+0.004, +0.040]', 'table': '+0.020 [+0.001, +0.037]', 'ridge': '+0.006 [-0.012, +0.025]'}

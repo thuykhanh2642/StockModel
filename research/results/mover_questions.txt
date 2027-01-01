@@ -1,0 +1,77 @@
+corrected on 31 December 2026, see the end of the rules file. The first run is below
+
+checks:
+rules ad6a73ec2033fc6a
+853 movers on 41 days
+1. cheap movers 335 on 36 days, middle number of controls 65 | left out {'under 10 controls': 95, 'split near': 21, 'no price or history': 5}
+2. extreme gaps 67 on 34 days, others 647 on 41
+3. movers 808, days with 10 or more 41
+4. movers 849, days with 10 or more 41
+pretend movers, 200 times: passed [0, 0, 7, 3] | question 1 middle of the scores -0.1
+
+answers:
+rules ad6a73ec2033fc6a
+853 movers on 41 days
+1. cheap movers 335 on 36 days, middle number of controls 65 | left out {'under 10 controls': 95, 'split near': 21, 'no price or history': 5}
+2. extreme gaps 67 on 34 days, others 647 on 41
+3. movers 808, days with 10 or more 41
+4. movers 849, days with 10 or more 41
+
+ANSWERS, 98.75% ranges
+1. -12.2 [-16.4, -7.0]  CANDIDATE
+2. -6.1 [-15.5, -0.3]  CANDIDATE
+3. -0.044 [-0.165, +0.082]  NOT PASSED
+4. -0.015 [-0.109, +0.077]  NOT PASSED
+2 by the daily prices: -7.8 [-17.1, +2.0]  DOES NOT HOLD
+
+for understanding only
+1. movers -17.5%, their controls -5.4%, movers below their controls 70%
+   gapped up: -12.6 (209)
+   gapped down: -9.7 (126)
+   November: -10.5 (158)
+   December: -13.3 (177)
+   from the close of the day, so without the day's own move: -9.4 [-13.0, -4.6]
+   controls that ran alike before: -8.5 [-14.1, -4.0] 224 movers
+   if all 5 left out without a price had done 100 points better: -11.7 [-15.8, -6.2]
+2. extreme -6.9%, others -0.8% in the direction of the gap | {'extreme up': (-8.1, 60), 'extreme down': (2.0, 7)}
+3. up gaps +0.029, down gaps -0.083
+4. up gaps -0.082, down gaps +0.064
+
+
+========== first run, before the correction ==========
+
+checks:
+rules 96c82e3f8d667b68
+853 movers on 41 days
+1. cheap movers 336 on 36 days, middle number of controls 64 | left out {'under 10 controls': 94, 'split near': 21, 'no price or history': 5}
+2. extreme gaps 67 on 34 days, others 647 on 41
+3. movers 808, days with 10 or more 41
+4. movers 849, days with 10 or more 41
+pretend movers, 200 times: passed [0, 2, 1, 3] | question 1 middle of the scores -0.03
+
+answers:
+rules 96c82e3f8d667b68
+853 movers on 41 days
+1. cheap movers 336 on 36 days, middle number of controls 64 | left out {'under 10 controls': 94, 'split near': 21, 'no price or history': 5}
+2. extreme gaps 67 on 34 days, others 647 on 41
+3. movers 808, days with 10 or more 41
+4. movers 849, days with 10 or more 41
+
+ANSWERS, 98.75% ranges
+1. -12.1 [-15.6, -6.7]  CANDIDATE
+2. -6.1 [-15.5, -0.8]  CANDIDATE
+3. -0.044 [-0.165, +0.082]  NOT PASSED
+4. -0.015 [-0.109, +0.077]  NOT PASSED
+
+for understanding only
+1. movers -17.7%, their controls -5.2%, movers below their controls 71%
+   gapped up: -12.5 (206)
+   gapped down: -9.5 (130)
+   November: -9.6 (159)
+   December: -13.1 (177)
+   from the close of the day, so without the day's own move: -9.5 [-13.5, -5.2]
+   controls that ran alike before: -8.3 [-12.2, -4.0] 218 movers
+   if all 5 left out without a price had done 100 points better: -10.9 [-15.3, -6.5]
+2. extreme -6.9%, others -0.8% in the direction of the gap | {'extreme up': (-8.1, 60), 'extreme down': (2.0, 7)}
+3. up gaps +0.029, down gaps -0.083
+4. up gaps -0.082, down gaps +0.064

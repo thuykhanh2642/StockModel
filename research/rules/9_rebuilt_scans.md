@@ -82,7 +82,35 @@ are kept now. If Yahoo leaves out a day of a stock with enough of a gap to be a 
 for every missing price, also when a later one is known, for 15 trading days from the first try.
 A full rebuild of all 14 mornings then lost OMSW on 2 of them: Yahoo's 5-minute prices did not have its split yet, and a stock whose two
 price series disagree was dropped. Now they are converted when a listed split explains the difference (else the morning is not saved).
-In the end all 14 mornings were rebuilt from a new download: the same 280 movers, prices and outcomes as saved.
+A fifth review found two more faults with splits. A stock whose split day is missing could fall below the volume floor before the check of
+missing days saw it; such stocks are always downloaded now. And a small split that only one of the two price series has was taken for a
+fast mover. That was real: International Paper, listed as 1.118 for 1 on 7 December, counted as 11% down on 3 December when it was flat,
+and only the larger gaps of others kept it off the list. Its daily prices never got the split and its 5-minute prices did, the other way
+round from OMSW. Now the opening prices are compared for every way the later splits can be in one series or both, and the best fit is used.
+With it, 2 December gives $32.30 after $32.24, which is what the real scan saw. Without a split to explain it, two opens may be 35% apart:
+real fast movers reached 19%.
+A sixth review came with 89 checks (notes/rebuild_checks.py), of which 17 failed. 15 are fixed:
+- Every way the later splits can be in the two price series is kept until something rules it out: the opens of other days, or a gap that no
+  stock makes. If what is left could change whether a stock is on the list, the morning is not saved. The volume floor, the follow-up and
+  the comparison with real scans use the same rules, so a mover like IP gets its outcomes.
+- Yahoo sends an impossible price about once in 75,000 daily rows: SVA opened at 0 on 20 November, PULM closed at 11.02 on 24 December on a
+  day below 1.47. Such prices are left out, on the day before a morning too, and no longer stop a rebuild. No saved mover was measured
+  from one.
+- A connection error is retried, rows outside the period or listed twice do not count, and equal gaps are ordered by symbol.
+- A later day's outcome only needs its close, and "No prices on Yahoo" appears once the retries are over.
+The last two were fixed later that day: an outcome now belongs to the last close it was measured from, and the page starts at the first
+rebuilt day.
+
+November: the 20 mornings from 3 November to 1 December, before the first scan, were rebuilt on 31 December as well. 2 November was
+refused, because Yahoo had already dropped its prices from 08:30 on. A rehearsal on a copy found what no review had:
+- A split on the morning itself. The close before it is not always changed for the split: EMBJ, 4 for 1 on 16 November, looked 75% down,
+  and YMT, 1 for 10 the same day, 828% up. Both were flat. Daily prices that lack a split jump by it on that date (6 of 194 splits in the
+  two months, mostly on days without trades), and the 5-minute prices of the days before tell the rest. No December mover had this.
+- A day without trades. Yahoo then repeats the last close with a volume of 0, and that had been recorded as an outcome: CNEY, halted from
+  18 December on, had "-30%" three times. Eight such values of two stocks were emptied. 2% of Yahoo's daily rows are like that.
+After it, all 34 mornings were rebuilt from a new download once more: the same 680 movers and outcomes as saved.
+The scheduled run now rebuilds a missed morning by itself, for the last 5 trading days.
+After each of these changes all 14 mornings were rebuilt from a new download: the same 280 movers, prices and outcomes as saved.
 
 The code therefore changed after the retest. Both comparisons above were repeated on the saved prices, and the retest also with the
 stocks the old list had left out: every number is the same. That checks the change. It is not a second pass.

@@ -1,0 +1,16 @@
+corrected on 31 December 2026, see the end of the rules file. The first run is below
+
+rules d0eb3ef9aa7ab178 | mixed up
+30836 movers on 1897 days from 2019 on
+ranks, 95% ranges: trees -0.001 [-0.012, +0.010] | table -0.001 [-0.012, +0.011] | ridge -0.012 [-0.024, -0.000]
+trees minus table  -0.001 [-0.016, +0.015], better in 3 of 8 years
+marks: ['NO', 'NO', 'NO'] -> NOT PASSED
+
+
+========== first run, before the correction ==========
+
+rules 4ebb39c81f13f0ad | mixed up
+30883 movers on 1898 days from 2019 on
+ranks, 95% ranges: trees -0.006 [-0.017, +0.006] | table -0.002 [-0.013, +0.010] | ridge +0.006 [-0.005, +0.018]
+trees minus table  -0.004 [-0.019, +0.011], better in 3 of 8 years
+marks: ['NO', 'NO', 'NO'] -> NOT PASSED

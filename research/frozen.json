@@ -1,0 +1,41 @@
+{
+ "files": {
+  "gap_history.py": "bf4c673a34ec65d0bfa8d6a6ab95cc5fc189a962e284d1d665f1fc4045beef2d",
+  "intraday.py": "0001392a6b6846d00c081013db75a9f17d63ee6fd96830b6e446633dad36fa87",
+  "movers.py": "247c4a08907d274021560cecd6781e7e61e8bf935aa7f10b36c21f1cc363bf28",
+  "outcomes.py": "b909e5765a700379e97aa6c3761d217ce477d5653611c9b6c07994bf7cf2406d",
+  "ranges.py": "af09d11442349d7b0a56f6b263ab7ce73c4dfc4935f41242c62b79d2b24faff2",
+  "rebuild.py": "27d4b87e11b0e7ed1febd958bc5cbb1895d8d79daf7768ef19c0e2ca0c5be8d6",
+  "research/gap_inputs.py": "aedf6db5217a37db794fe3ed49ef7a2a275f303edba8585fc4f71b5c6984d727",
+  "research/gap_model_confirm.py": "8a7961c0528b0102ae3a9cf87c159f1aad3a466f549e8325e51dcbd38881470c",
+  "research/gaps_ten_years.py": "f429b4a8a43a96a8076f85900a73b48b8b8092ab178714c953b67b127531af40",
+  "research/march.py": "5e73fc6bfb2497c4f985ae0d7c533ab2c8885ccd07380fa56a1b8462a08ef842",
+  "research/mover_questions.py": "c22ecd40aa41b4289a0dfae80d232d1e22ed288dacb9d3bbb7c1e408909987f9",
+  "retrivingStock.py": "c6329fbe97905b0773d723347262e9eaadb620824175687d843456901ef88d45",
+  "screener/market_screener/__init__.py": "c255800e2c62d6de8abe3a39de3b396a868a50b2b47b3ce6e3597b3fb49b7d45",
+  "screener/market_screener/analysis.py": "b3ddbce2d620a302f8052d7f1d513168c7d048f156923f61278b05064e6cb6d4",
+  "screener/market_screener/credentials.py": "3dee2fd64abf4e81166394633c6a6eb09847bad42edd109a3a5e1fbe09f9d58e",
+  "screener/market_screener/diagnostics.py": "abb569770b6704a9b4e83269eda436a04eb0d39771460cbf4476e775cf6e68f0",
+  "screener/market_screener/evidence.py": "edb78d36bffa7738f0a2110219431e1114e9895fcdd4718580d9579669c25138",
+  "screener/market_screener/market.py": "049d48b080f7e4baa039065ab8febc8598a520685a887675c4a867eac95a1516",
+  "screener/market_screener/models.py": "f656c90949b806a7e37ed5d444293d308d6fa20078839ad1e5d25408a62cd1de",
+  "screener/market_screener/pipeline.py": "3cf3d10a7d347f6e27c25e4349f596e519c89593f8046d07c6eb488c842d4be2",
+  "screener/market_screener/runner.py": "9cf3f3f2e5ef16ab6b3c3a028dffb5501e47405de49450b67dd5edd087f2cf6f",
+  "screener/market_screener/scan.py": "8b1eae387996e1b88431ee23e77ab0ca593aac7e912b425d73ce8c2abc9a2dfd",
+  "screener/market_screener/settings.py": "68e701f6aa84c6ad622c433fd9f525647bf6f30c90106c9c91c5df6547320342",
+  "screener/market_screener/sources.py": "752a854d700b8ed9dd93d54f536cfa072fa724d435423d60cc5673b815e42983",
+  "screener/market_screener/storage.py": "7e0e4562cedf88e7036dbf2e20d1cd7b27dd6ff90840c0abf67b6e2ec6cd2d5d",
+  "screener/market_screener/summary.py": "a20a19568a8812c862dea117cc7e9a54c2f08aff7bd199ae3e7b0ab36cc2b085",
+  "screener/market_screener/universe.py": "b51034e35c5e07ed7785b55e92a31c581a7a8a055de8c4536b1ef38983bf1f39",
+  "screener/market_screener/websearch.py": "23d9e4c315b4fe57e9db2470e02173a9897e42515fac7edc2b343fe3f4ebe9b7",
+  "research/gap_model.npz": "846906ab71856b31bbefbb2e70f7029fa635a759c1ad7bf1fd574096e508fa1b",
+  "research/rules/10_movers.md": "e6fcaef8ea4ef8f6e7b238c9d703e643c05fe4f38655d5da1dbe826aa852b35d",
+  "research/rules/13_gap_model_older_years.md": "2e26d1c007e1eb1ddf97a374bfba17049515be44aa58ebc2261cb380dc9061fd"
+ },
+ "packages": {
+  "numpy": "2.5.4",
+  "pandas": "3.1.2",
+  "scipy": "1.18.1",
+  "yfinance": "1.9.0"
+ }
+}

@@ -33,8 +33,11 @@ def ended(day, symbol, price, before):
     df, day = daily.get(symbol), pd.Timestamp(day).normalize()
     if df is None or day not in df.index:
         return None, np.nan
-    later = df["Stock Splits"][df.index > day]
-    close = float(df.at[day, "Close"]) * float(later[later > 0].prod())
+    earlier = df["Close"][df.index < day].dropna()
+    same = outcomes.restore(df, day, float(earlier.iloc[-1]), before) if len(earlier) else None
+    if same is None:
+        return None, np.nan
+    close = float(df.at[day, "Close"]) * same[0]
     return outcomes.ending((price / before - 1) * 100, close / before - 1), (close / price - 1) * 100
 
 
