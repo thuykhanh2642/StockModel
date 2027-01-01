@@ -37,6 +37,7 @@ DAILY = 0.95  # share of the stocks that must have complete daily prices: 98.6% 
 BUSIEST = 30  # stocks a scan can always use: at least 29 of them on each of 21 mornings, against a fifth of all stocks
 ANY = {"minimum_gap": 0.0, "minimum_price": 0.0, "minimum_average_volume": 1.0, "maximum_candidates": BUSIEST}
 CONTROL = "SPY"
+FILTERS = ("minimum_gap", "maximum_candidates", "minimum_price", "minimum_average_volume", "freshness_minutes")  # the settings a scan keeps with its movers
 
 
 def download(symbols: list[str], **options) -> dict[str, pd.DataFrame]:
@@ -418,7 +419,7 @@ def save(days: list[str], daily: dict, minutes: dict, names: dict[str, str], lim
         found = scan(at, daily, known, limits)
         if not found:
             continue  # every real morning has movers, so this is a fault nobody thought of
-        outcomes.save_rebuilt(day, [{**m, "name": names[m["symbol"]]} for m in found])
+        outcomes.save_rebuilt(day, [{**m, "name": names[m["symbol"]]} for m in found], {k: limits[k] for k in FILTERS if k in limits})
         counts[day] = len(found)
     return counts
 

@@ -16,6 +16,7 @@ import retrivingStock  # noqa: E402
 DAYS = [f"{d:%Y-%m-%d}" for d in retrivingStock.sessions("2027-01-04", "2027-03-31")]
 MOVERS = [{"day": d, "symbol": f"S{n}"} for d in DAYS for n in range(20)]
 FIVE = {(m["day"], m["symbol"]) for m in MOVERS}
+ALL_DAY = [[0, 1, 1, 1, 1, 1], [385, 1, 1, 1, 1, 1]]
 
 
 def test_the_days_of_the_rules_are_the_ones_it_finds():
@@ -28,7 +29,7 @@ def test_a_day_without_movers_or_five_minute_prices_is_a_fault():
     day, other = DAYS[3], DAYS[7]
     wrong = march.faults(DAYS, [m for m in MOVERS if m["day"] != day], {k for k in FIVE if k[0] != other})
     assert wrong == {
-        day: ("no movers saved", "python rebuild.py"), other: ("5-minute prices from the open on for 0 of 20 movers", "python intraday.py")}
+        day: ("no movers saved", "python rebuild.py"), other: ("5-minute prices of the whole day for 0 of 20 movers", "python intraday.py")}
 
 
 def test_one_mover_without_five_minute_prices_is_normal_but_three_are_not():
@@ -45,6 +46,25 @@ def test_a_scan_that_failed_in_part_or_had_other_filters_cannot_be_repaired():
     assert wrong == {DAYS[1]: ("9 of 40 parts of its scan failed", None), DAYS[2]: ("its scan had other filters", None)}
 
 
+def test_a_tenth_of_a_scan_may_fail_and_no_more():
+    """0.1 times 40 is a little under 4 for a computer."""
+    for batches in range(10, 101, 10):
+        scans = {n: {"failed_batches": batches // 10 + n, "batches": batches, "filters": march.FILTERS} for n in (0, 1)}
+        wrong = march.faults(DAYS[:2], [{**m, "scan_id": DAYS.index(m["day"])} for m in MOVERS if m["day"] in DAYS[:2]], FIVE, scans)
+        assert list(wrong) == [DAYS[1]], batches
+
+
+def test_a_rebuilt_morning_needs_the_usual_filters_too():
+    movers = [{**m, "scan_id": None, "rebuilt": True} for m in MOVERS]
+    used = {d: march.FILTERS for d in DAYS}
+    assert march.faults(DAYS, movers, FIVE, {}, used) == {}
+    used[DAYS[4]] = {**march.FILTERS, "maximum_candidates": 10.0}
+    del used[DAYS[6]]
+    assert march.faults(DAYS, movers, FIVE, {}, used) == {DAYS[4]: ("it was rebuilt with other filters", None), DAYS[6]: ("nobody knows its filters", None)}
+    old = [{**m, "day": "2026-12-09"} for m in movers[:20]]  # rebuilt before the filters were kept, and no day of the check
+    assert march.faults(["2026-12-09"], old, {("2026-12-09", m["symbol"]) for m in old}) == {}
+
+
 @pytest.fixture
 def computer(monkeypatch):
     """A computer on the evening of 9 March with everything saved. Tests take things away."""
@@ -52,12 +72,14 @@ def computer(monkeypatch):
     import outcomes
     import rebuild
     state = {"movers": [dict(m) for m in MOVERS if m["day"] <= "2027-03-09"]}
-    state["five"] = {(m["day"], m["symbol"]): [[0, 1, 1, 1, 1, 1]] for m in state["movers"]}
+    state["five"] = {(m["day"], m["symbol"]): [list(b) for b in ALL_DAY] for m in state["movers"]}
+    state["gaps"] = []
     monkeypatch.setattr(retrivingStock, "latest_session", lambda: pd.Timestamp("2027-03-09"))
     monkeypatch.setattr(rebuild, "today", lambda: pd.Timestamp("2027-03-09"))
     monkeypatch.setattr(outcomes, "seen", lambda: state["movers"])
     monkeypatch.setattr(intraday, "saved", lambda: state["five"])
-    monkeypatch.setattr(intraday, "waiting", lambda: [])  # Yahoo was asked today for all that is missing, and had nothing
+    monkeypatch.setattr(rebuild, "gaps", lambda: state["gaps"])
+    monkeypatch.setattr(outcomes, "rebuilt_filters", dict)
     return state
 
 
@@ -72,6 +94,24 @@ def test_an_answer_with_nothing_in_it_does_not_make_a_recent_day_lost(computer):
     assert (fix, lost) == (["2027-02-10"], []) and len(chosen) == 39
 
 
+def test_a_scan_that_was_deleted_is_not_taken_for_a_good_one(computer, monkeypatch):
+    from market_screener import storage
+    monkeypatch.setattr(storage, "scan_summary", lambda number: None)
+    for m in computer["movers"]:
+        if m["day"] == "2027-02-10":
+            m["scan_id"] = 7
+    _, _, lost, wrong, _ = march.saved()
+    assert lost == ["2027-02-10"] and wrong["2027-02-10"][0] == "nobody knows its filters"
+
+
+def test_only_a_repair_that_does_something_is_asked_for(computer):
+    """A day without movers can only be rebuilt if rebuild.py takes it for a missed one."""
+    computer["movers"] = [m for m in computer["movers"] if m["day"] != "2027-02-10"]
+    assert march.saved()[2] == ["2027-02-10"]
+    computer["gaps"] = ["2027-02-10"]
+    assert march.saved()[1] == ["2027-02-10"]
+
+
 def test_a_day_is_lost_once_yahoo_no_longer_keeps_it(computer):
     take(computer, "2027-01-08")  # 60 days before
     chosen, fix, lost, _, _ = march.saved()
@@ -80,11 +120,12 @@ def test_a_day_is_lost_once_yahoo_no_longer_keeps_it(computer):
     assert march.saved()[1] == ["2027-01-11"]
 
 
-def test_five_minute_prices_without_the_open_do_not_count(computer):
-    """The question is about the move from the open on."""
+@pytest.mark.parametrize("which, minute", [(0, 5), (1, 350)])
+def test_five_minute_prices_of_a_part_of_the_day_do_not_count(computer, which, minute):
+    """The question is about the move from the open to the close."""
     for key, bars in computer["five"].items():
         if key[0] == "2027-02-10":
-            bars[0][0] = 5
+            bars[which][0] = minute
     assert march.saved()[1] == ["2027-02-10"]
 
 
@@ -113,6 +154,17 @@ def test_a_trading_day_missing_from_the_prices_is_found():
     half = closes.copy()
     half[4, :25] = np.nan
     assert march.holes(days, half, DAYS[0], DAYS[19]) == [DAYS[4]]
+
+
+@pytest.mark.parametrize("every", [2, 3, 20])
+def test_most_days_missing_are_found_too(every):
+    """The middle number of stocks a day is 0 then, and nothing is less than that."""
+    days = pd.DatetimeIndex(DAYS[:20])[::every]
+    assert march.holes(days, np.ones((len(days), 50)), DAYS[0], DAYS[19]) == [d for i, d in enumerate(DAYS[:20]) if i % every]
+    thin = np.ones((20, 50))
+    thin[1:, :25] = np.nan
+    assert march.holes(pd.DatetimeIndex(DAYS[:20]), thin, DAYS[0], DAYS[19]) == DAYS[1:20]
+    assert march.holes(pd.DatetimeIndex(DAYS[:20]), thin * np.nan, DAYS[0], DAYS[19]) == DAYS[:20]
 
 
 def test_a_row_on_a_day_without_trading_is_found():

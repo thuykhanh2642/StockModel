@@ -111,3 +111,31 @@ and the two rules files), and the versions of numpy, pandas, scipy and yfinance.
 March. Then the reason goes in here, and the trial on used-up days must still give what it gives today:
     python research/mover_questions.py research/data/november/daily.pkl confirm try
     1. -12.2 [-15.5, -7.7]    2. -6.1 [-14.6, -1.4] and by the daily prices -7.7 [-15.4, -0.5]
+
+## Repairs that repair, 31 Dec 2026, 21:29 Pacific, after a fourth review, before any of the days has begun
+
+Changed in intraday.py, outcomes.py, rebuild.py, research/march.py and research/mover_questions.py:
+- A day that came in part was named for repair, but intraday.py took it for done and asked for nothing. Both now share one idea of a whole
+  day, from the open to the last half hour, and intraday.py asks again for what is not whole. An answer with less in it changes nothing.
+  Of the 851 days of movers saved so far 3 are not whole. The lowest share of whole ones on a day is still 95%.
+- In the same way a day without movers is only named for repair if rebuild.py would rebuild it.
+- A rebuilt morning now keeps the filters it was rebuilt with, and needs the usual ones like a scan. From 4 January on a morning whose
+  filters nobody knows does not count. The 34 rebuilt in December kept none; they are not part of the check.
+- Missing days in the daily prices were measured against the middle day, which is empty itself if more than half are missing. Now against
+  the fullest day. In no half year since October 2006 does that name a day wrongly.
+- Exactly a tenth of a scan may fail. 4 of 40 was refused, because 0.1 times 40 is a little under 4 for a computer.
+Tried on copies with real answers from Yahoo: a day with its first ten minutes cut off came back exactly as it was, and a morning rebuilt
+with 10 movers instead of 20 was left out. The trial on used-up days gives the same numbers as above.
+
+## Repairs add and never swap, 31 Dec 2026, 21:45 Pacific, after a fifth review, before any of the days has begun
+
+Changed in intraday.py, research/mover_questions.py and research/mover_costs.py:
+- A second answer with the open and the close but only 2 bars took the place of 76 saved ones. Now both answers are put together minute by
+  minute. Only if their prices are more than 2% apart, as after a split that one of them lacks, the longer one is kept alone.
+- Histories without the open or the close are left out of the questions about 5-minute prices. In 2026 these are 3 of 851. Question 2 had none of them
+  with 5-minute prices and stays at -6.1, range -15.5 to -0.3. By the daily prices two fall out: -7.8, range -17.0 to +2.0. Question 3 is
+  -0.042 and question 4 -0.014, neither passes.
+- So the trial on used-up days now gives: 1. -12.2 [-15.5, -7.7]    2. -6.1 [-14.6, -1.4] and by the daily prices -7.7 [-15.4, -0.4]. The
+  last number was -0.5. These are the ones to compare with after any later change.
+- Histories with few bars stay in. Of the 20 with the fewest all hold 89% or more of the day's volume, so the stocks were halted or quiet.
+  Leaving them out would leave out just those that moved in the wildest way.

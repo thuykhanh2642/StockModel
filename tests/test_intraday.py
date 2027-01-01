@@ -1,5 +1,6 @@
 """How each mover's day went. Works on a temporary data folder and never goes online."""
 
+import random
 import sys
 from pathlib import Path
 
@@ -170,6 +171,75 @@ def test_empty_rows_and_impossible_prices_are_dropped(yahoo):
 # ---------- the day, read from the bars ----------
 
 PATH = [[0, 11.0, 11.5, 10.8, 11.2, 9], [10, 11.2, 12.0, 11.0, 11.9, 9], [25, 11.9, 11.9, 10.0, 10.1, 9], [180, 10.1, 10.4, 9.9, 10.3, 9]]
+
+
+@pytest.mark.parametrize("part", [slice(2, None), slice(None, -7)])  # without the open, and without the last 35 minutes
+def test_a_day_that_came_in_part_is_asked_for_again_the_next_day(yahoo, part):
+    scan(mover("AAA", 10.0))
+    yahoo.daily["AAA"] = bars([10, 11])
+    yahoo.five["AAA"] = whole_day(11).iloc[part]
+    assert intraday.record() == 1 and len(kept()[(DAY, "AAA")]) < 78
+    assert intraday.waiting() == []  # once a day is enough
+    yahoo.today(NEXT)
+    assert [m["symbol"] for m in intraday.waiting()] == ["AAA"]
+    yahoo.five["AAA"] = whole_day(11)
+    assert intraday.record() == 1 and len(kept()[(DAY, "AAA")]) == 78
+    yahoo.today("2026-12-23")
+    assert intraday.waiting() == []
+
+
+@pytest.mark.parametrize("answer", [None, slice(5, None)])
+def test_a_later_answer_never_replaces_a_better_one(yahoo, answer):
+    scan(mover("AAA", 10.0))
+    yahoo.daily["AAA"] = bars([10, 11])
+    yahoo.five["AAA"] = whole_day(11).iloc[2:]
+    intraday.record()
+    yahoo.today(NEXT)
+    yahoo.five.pop("AAA")
+    if answer:
+        yahoo.five["AAA"] = whole_day(11).iloc[answer]
+    assert intraday.record() == 0 and len(kept()[(DAY, "AAA")]) == 76
+    assert intraday.waiting() == []
+
+
+def test_a_short_answer_with_the_open_and_the_close_is_added_and_replaces_nothing(yahoo):
+    """Two bars once took the place of 76, because they had both ends of the day."""
+    scan(mover("AAA", 10.0))
+    yahoo.daily["AAA"] = bars([10, 11])
+    yahoo.five["AAA"] = whole_day(11).iloc[2:]
+    intraday.record()
+    yahoo.today(NEXT)
+    yahoo.five["AAA"] = whole_day(11).iloc[[0, -1]]
+    assert intraday.record() == 1
+    assert [b[0] for b in kept()[(DAY, "AAA")]] == [0, *range(10, 390, 5)]
+
+
+def minute_bars(minutes, price=10.0, volume=100):
+    return [[m, price, price, price, price, volume] for m in minutes]
+
+
+def test_two_answers_together_have_every_minute_of_both():
+    rng = random.Random(1)
+    for _ in range(200):
+        a, b = (minute_bars(sorted(rng.sample(range(0, 390, 5), rng.randint(1, 78)))) for _ in range(2))
+        both = intraday.merge(a, b)
+        assert [x[0] for x in both] == sorted({x[0] for x in a} | {x[0] for x in b})
+        assert intraday.merge(a, a) == a and intraday.merge(a, None) == a == intraday.merge(None, a)
+
+
+def test_of_the_same_minute_the_bar_with_more_trades_is_kept():
+    assert intraday.merge(minute_bars([0, 5], 10.0, 100), minute_bars([5, 10], 10.05, 300)) == [
+        *minute_bars([0], 10.0, 100), *minute_bars([5, 10], 10.05, 300)]
+    assert intraday.merge(minute_bars([0, 5], 10.0, 300), minute_bars([5], 10.05, 100)) == minute_bars([0, 5], 10.0, 300)
+
+
+def test_answers_on_different_scales_are_never_mixed():
+    """As after a split that only one of them knows."""
+    long, short = minute_bars(range(10, 390, 5), 10.0), minute_bars([0, 10, 385], 5.0)
+    assert intraday.merge(long, short) == long == intraday.merge(short, long)
+    odd = minute_bars(range(10, 390, 5), 10.0)
+    odd[3] = [25, 14.0, 14.0, 14.0, 14.0, 50]  # one corrected bar is no other scale
+    assert len(intraday.merge(odd, minute_bars(range(0, 390, 5), 10.0))) == 78
 
 
 def test_the_price_at_a_time_is_the_last_one_until_then():

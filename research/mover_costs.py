@@ -10,14 +10,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parent / "screener")]
 with contextlib.redirect_stdout(io.StringIO()):
-    from mover_questions import AHEAD, C, cheap, five, np, pd
+    from mover_questions import AHEAD, C, cheap, five, intraday, np, pd
 
 H = pd.concat({s: d["High"] for s, d in __import__("pickle").load(open(sys.argv[1], "rb")).items() if s in {c["symbol"] for c in cheap}}, axis=1).reindex(C.index)
 rows = []
 for c in cheap:
     bars, day = five.get((c["day"], c["symbol"])), pd.Timestamp(c["day"])
     entry = next((b for b in reversed(bars or []) if b[0] + 5 <= 20), None)
-    if not entry or not bars or bars[-1][0] < 100:
+    if not entry or not intraday.entire(c["day"], bars):
         continue
     at = C.index.get_loc(day)
     # Both prices as shares of the day's close, since the two series can be on different scales after a later split.

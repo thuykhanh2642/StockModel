@@ -14,6 +14,7 @@ rebuilt and without news. A real scan of the same morning always takes their pla
 """
 
 import itertools
+import json
 import sqlite3
 import statistics
 from collections.abc import Iterable
@@ -94,6 +95,7 @@ def _db() -> closing:
         if name not in there:
             connection.execute(f"ALTER TABLE outcomes ADD COLUMN {name} {kind}")
     connection.execute("CREATE TABLE IF NOT EXISTS rebuilt_days (day TEXT PRIMARY KEY)")
+    connection.execute("CREATE TABLE IF NOT EXISTS rebuilt_filters (day TEXT PRIMARY KEY, filters TEXT NOT NULL)")  # none for the days rebuilt before 1 Jan 2027
     connection.execute(
         "CREATE TABLE IF NOT EXISTS rebuilt (day TEXT, symbol TEXT, name TEXT, at TEXT, price REAL, before REAL, "
         "gap REAL, PRIMARY KEY (day, symbol))")
@@ -105,6 +107,12 @@ def rebuilt_days() -> set[str]:
         return {day for (day,) in map(tuple, connection.execute("SELECT day FROM rebuilt_days"))}
 
 
+def rebuilt_filters() -> dict[str, dict]:
+    """The screening settings each morning was rebuilt with, as a scan keeps its own."""
+    with _db() as connection:
+        return {day: json.loads(filters) for day, filters in map(tuple, connection.execute("SELECT day, filters FROM rebuilt_filters"))}
+
+
 def rebuilt() -> list[dict]:
     with _db() as connection:
         saved = [dict(r) for r in connection.execute("SELECT * FROM rebuilt")]
@@ -114,13 +122,15 @@ def rebuilt() -> list[dict]:
         for r in saved]
 
 
-def save_rebuilt(day: str, found: list[dict]) -> None:
+def save_rebuilt(day: str, found: list[dict], filters: dict | None = None) -> None:
     """Keep the movers of a rebuilt morning. The first version of a day stands."""
     with _db() as connection, connection:
         if connection.execute("INSERT OR IGNORE INTO rebuilt_days VALUES (?)", (day,)).rowcount:
             connection.executemany(
                 "INSERT INTO rebuilt VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [(day, m["symbol"], m["name"], m["at"].isoformat(), m["price"], m["before"], m["gap"]) for m in found])
+            if filters:
+                connection.execute("INSERT OR REPLACE INTO rebuilt_filters VALUES (?, ?)", (day, json.dumps(filters)))
 
 
 def recorded() -> dict[tuple[str, str], dict]:

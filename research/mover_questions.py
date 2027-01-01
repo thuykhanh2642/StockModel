@@ -46,7 +46,7 @@ print("rules", hashlib.sha256((HERE / "rules/10_movers.md").read_bytes().replace
 daily, strange = march.only_sessions({s: d for s, d in pickle.load(open(sys.argv[1], "rb")).items() if s != "SPY"})
 if strange:
     print("rows left out because the day was no trading day, and how many stocks had one:", strange)
-if CONFIRM and max(strange.values(), default=0) > (1 - march.ENOUGH) * len(daily):
+if CONFIRM and march.few(len(daily) - max(strange.values(), default=0), len(daily)):
     sys.exit("That is no slip of a few stocks: the calendar in retrivingStock.py must be wrong. Correct it and write it down in the rules. Nothing was calculated.")
 days = pd.DatetimeIndex(sorted(set().union(*(d.index for d in daily.values()))))
 table = lambda k: pd.DataFrame({s: d[k] for s, d in daily.items()}).reindex(days)
@@ -73,7 +73,7 @@ if CONFIRM:
         sys.exit(f"The daily prices lack {', '.join(missing)}. Download them again. If the exchange was closed that day, add it to the calendar in retrivingStock.py and write it down in the rules. Nothing was calculated.")
     priced = np.mean([s in C and pd.notna(C.at[d, s]) for d, s in zip(movers.at_day, movers.symbol)])
     print(f"movers with daily prices: {priced:.1%}")
-    if priced < march.ENOUGH:
+    if march.few(priced, 1):
         sys.exit("Too few. Something is wrong with the download. Nothing was calculated.")
 
 
@@ -112,7 +112,7 @@ against = lambda table, day, s, controls: table.at[pd.Timestamp(day), s] - np.me
 rows = []
 for m in movers.itertuples():
     bars = five.get((m.day, m.symbol))
-    if not bars or m.symbol not in V:
+    if not intraday.entire(m.day, bars) or m.symbol not in V:  # without the open or the close there is no move between them
         continue
     way = 1 if m.gap > 0 else -1
     price = {b[0]: b for b in bars}

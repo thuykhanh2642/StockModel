@@ -497,7 +497,9 @@ def test_only_finished_missed_mornings_are_filled_in(yahoo):
     # 21 December has a scan.
     assert rebuild.fill() == {"2026-12-22": 1, "2026-12-24": 1}  # SPY is a control, never a mover
     assert yahoo.asked == [(["AAA", "SPY"], "2026-12-22", "2026-12-24")]  # shares only, and the control
-    assert outcomes.rebuilt_days() == {"2026-12-22", "2026-12-24"}
+    assert outcomes.rebuilt_days() == {"2026-12-22", "2026-12-24"} == set(outcomes.rebuilt_filters())
+    assert outcomes.rebuilt_filters()["2026-12-22"] == {
+        "minimum_gap": 5.0, "maximum_candidates": 20, "minimum_price": 1.0, "minimum_average_volume": 100_000, "freshness_minutes": 5}
     assert {(r["day"], r["symbol"], r["name"]) for r in outcomes.rows() if r["rebuilt"]} >= {("2026-12-22", "AAA", "AAA Inc.")}
 
 

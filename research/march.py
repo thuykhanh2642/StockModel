@@ -20,23 +20,32 @@ FILTERS = {"minimum_gap": 5.0, "maximum_candidates": 20.0, "minimum_price": 1.0,
 FROZEN = HERE / "frozen.json"
 
 
-def faults(sessions, movers, five, scans=None) -> dict[str, tuple[str, str | None]]:
-    """What each day lacks, if anything, and the command that may repair it. five: the (day, symbol) with 5-minute prices from
-    the open on. scans: the summary of each scan by its number."""
-    wrong, scans = {}, scans or {}
+def few(part, whole) -> bool:
+    """Less than nine tenths. A computer's 0.9 is not exactly 0.9, so nine tenths exactly must not fail by a hair."""
+    return part < ENOUGH * whole - 1e-9
+
+
+def faults(sessions, movers, five, scans=None, rebuilt=None) -> dict[str, tuple[str, str | None]]:
+    """What each day lacks, if anything, and the command that may repair it. five: the (day, symbol) with 5-minute prices of
+    the whole day. scans: the summary of each scan by its number. rebuilt: the filters of each rebuilt morning."""
+    wrong, scans, rebuilt = {}, scans or {}, rebuilt or {}
     for day in sessions:
         there = [m for m in movers if m["day"] == day]
         known = sum((day, m["symbol"]) in five for m in there)
         of = [scans[i] for i in sorted({m["scan_id"] for m in there if m.get("scan_id") in scans})]
-        broken = next((s for s in of if (s.get("failed_batches") or 0) > (1 - ENOUGH) * (s.get("batches") or 1)), None)
+        broken = next((s for s in of if few((s.get("batches") or 0) - (s.get("failed_batches") or 0), s.get("batches") or 0)), None)
+        filters = [("its scan had", s.get("filters")) for s in of] + [("it was rebuilt with", rebuilt.get(day))] * any(m.get("rebuilt") for m in there)
+        other = next((how for how, used in filters if used and used != FILTERS), None)
         if not there:
             wrong[day] = "no movers saved", "python rebuild.py"
         elif broken:
             wrong[day] = f"{broken['failed_batches']} of {broken['batches']} parts of its scan failed", None
-        elif any(s.get("filters") and s["filters"] != FILTERS for s in of):
-            wrong[day] = "its scan had other filters", None
-        elif known < ENOUGH * len(there):
-            wrong[day] = f"5-minute prices from the open on for {known} of {len(there)} movers", "python intraday.py"
+        elif other:
+            wrong[day] = f"{other} other filters", None
+        elif day >= FIRST and any(not used for _, used in filters):  # the days of 2026 did not all keep them
+            wrong[day] = "nobody knows its filters", None
+        elif few(known, len(there)):
+            wrong[day] = f"5-minute prices of the whole day for {known} of {len(there)} movers", "python intraday.py"
     return wrong
 
 
@@ -62,7 +71,8 @@ def holes(days, closes, first, last) -> list[str]:
     expected, days = retrivingStock.sessions(first, last), pd.DatetimeIndex(days)
     count = pd.Series((~np.isnan(np.asarray(closes, float))).sum(1), days).reindex(expected, fill_value=0)
     odd = days[(days >= expected[0]) & (days <= expected[-1])].difference(expected)
-    return [f"{d:%Y-%m-%d}" for d in expected[count < ENOUGH * count.median()]] + [f"{d:%Y-%m-%d} (not a trading day)" for d in odd]
+    usual = count.max()  # the best day and not the middle one, which is empty itself if most days are missing
+    return [f"{d:%Y-%m-%d}" for d, n in count.items() if n == 0 or few(n, usual)] + [f"{d:%Y-%m-%d} (not a trading day)" for d in odd]
 
 
 def only_sessions(daily: dict[str, pd.DataFrame]) -> tuple[dict[str, pd.DataFrame], dict[str, int]]:
@@ -92,10 +102,12 @@ def saved(first=FIRST, wanted=DAYS):
     latest = retrivingStock.latest_session()
     sessions = [f"{d:%Y-%m-%d}" for d in retrivingStock.sessions(first, latest)]
     movers = outcomes.seen()
-    scans = {i: storage.scan_summary(i) for i in {m.get("scan_id") for m in movers if m["day"] >= first} - {None}}
-    wrong = faults(sessions, movers, {k for k, bars in intraday.saved().items() if bars[0][0] == 0}, scans)
+    scans = {i: storage.scan_summary(i) or {} for i in {m.get("scan_id") for m in movers if m["day"] >= first} - {None}}
+    # The same idea of a whole day as in intraday.py, so that its command asks for exactly what is named here.
+    wrong = faults(sessions, movers, {k for k, bars in intraday.saved().items() if intraday.entire(k[0], bars)}, scans, outcomes.rebuilt_filters())
     # As long as Yahoo keeps the prices a day is not lost, whatever it answered today: tomorrow it may have them.
-    repairable = {d for d, (_, command) in wrong.items() if command and (rebuild.today() - pd.Timestamp(d)).days <= rebuild.KEPT_DAYS}
+    gaps, kept = rebuild.gaps(), lambda d: (rebuild.today() - pd.Timestamp(d)).days <= rebuild.KEPT_DAYS
+    repairable = {d for d, (_, command) in wrong.items() if command and kept(d) and (d in gaps or "rebuild" not in command)}
     return *pick(sessions, wrong, wanted, repairable), wrong, latest
 
 

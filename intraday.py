@@ -48,12 +48,35 @@ def saved() -> dict[tuple[str, str], list[list[float]]]:
         return {(d, s): json.loads(b) for d, s, b in connection.execute("SELECT day, symbol, bars FROM days WHERE bars IS NOT NULL")}
 
 
+def entire(day: str, bars: list[list[float]] | None) -> bool:
+    """Whether the bars go from the open to the last half hour. Nearly all movers trade in the first five minutes: of 851 in
+    November and December 2026 two did not, and one more stopped early."""
+    if not bars:
+        return False
+    close = retrivingStock.close_times([pd.Timestamp(day)])[0] - pd.Timestamp(day) - rebuild.OPENS
+    return bars[0][0] == 0 and bars[-1][0] + BAR >= close / pd.Timedelta(minutes=1) - 30
+
+
+def merge(old: list[list[float]] | None, new: list[list[float]] | None) -> list[list[float]] | None:
+    """Two answers about the same day put together, since each may lack what the other has. Of a minute in both, the bar with
+    more volume. If the prices of the minutes in both are not alike, the answers are on different scales: then only the
+    longer one, or the first."""
+    if not old or not new:
+        return old or new
+    first, second = {b[0]: b for b in old}, {b[0]: b for b in new}
+    both = [second[m][4] / first[m][4] for m in first.keys() & second.keys()]
+    if both and abs(statistics.median(both) - 1) > outcomes.SAME_CLOSE:
+        return new if len(new) > len(old) else old
+    return [max((x[m] for x in (first, second) if m in x), key=lambda b: b[5]) for m in sorted(first.keys() | second.keys())]
+
+
 def waiting() -> list[dict]:
-    """Movers of finished days that Yahoo still has 5-minute prices for, and that were not asked about today."""
+    """Movers of finished days that Yahoo still has 5-minute prices for, that are not saved from the open to the close, and that
+    were not asked about today. A day that came in part is asked for again too: the rest may come later."""
     today = f"{movers.new_york_now():%Y-%m-%d}"
     first, last = pd.Timestamp(today) - pd.Timedelta(days=rebuild.KEPT_DAYS), retrivingStock.latest_session()
     with _db() as connection:
-        done = {(d, s) for d, s, checked, bars in connection.execute("SELECT * FROM days") if bars is not None or checked >= today}
+        done = {(d, s) for d, s, checked, bars in connection.execute("SELECT * FROM days") if checked >= today or (bars and entire(d, json.loads(bars)))}
     days = set(retrivingStock.sessions(first, last).strftime("%Y-%m-%d"))  # once: the holidays take a while to work out
     return [m for m in outcomes.seen() if m["day"] in days and (m["day"], m["symbol"]) not in done]
 
@@ -126,7 +149,7 @@ def record() -> int:
         df = df.dropna(subset=["Close"])
         five[symbol] = df.set_axis(df.index.tz_convert("America/New_York").tz_localize(None))
     whole = {day for day in days if covered(day, five[CONTROL])}
-    today, count = f"{movers.new_york_now():%Y-%m-%d}", 0
+    today, count, before = f"{movers.new_york_now():%Y-%m-%d}", 0, saved()
     with _db() as connection, connection:
         for day in whole:  # SPY never splits, so its prices need no scale
             bars = five[CONTROL][(five[CONTROL].index >= day + rebuild.OPENS) & (five[CONTROL].index < day + pd.Timedelta(days=1))]
@@ -140,10 +163,12 @@ def record() -> int:
             if symbol in failed or pd.Timestamp(mover["day"]) not in whole:
                 continue  # asked for again on the next run
             bars = day_bars(mover, five[symbol], daily[symbol]) if symbol in five and symbol in daily else None
+            old = before.get((mover["day"], symbol))
+            bars = merge(old, bars)
             connection.execute(
                 "INSERT INTO days VALUES (?, ?, ?, ?) ON CONFLICT (day, symbol) DO UPDATE SET checked = excluded.checked, bars = excluded.bars",
                 (mover["day"], symbol, today, json.dumps(bars) if bars else None))
-            count += bars is not None
+            count += bars != old
     return count
 
 
