@@ -1,4 +1,4 @@
-"""What it costs to borrow shares, saved twice a day because the list only says how it is at the moment.
+"""What it costs to borrow shares, saved three times a weekday because the list only says how it is at the moment.
 
     python borrowing.py      saves the list as it is now
 

@@ -73,7 +73,7 @@ Each run also saves the list of shares that Interactive Brokers can lend for sho
 | `health.py` | What is missing or odd in the movers' record |
 | `gap_history.py`, `DATA/gap_history.json` | How stocks went on after gaps like a mover's, 2016 to 2026 |
 | `estimates.py` | Saves analysts' estimates every day, for a later test |
-| `borrowing.py` | Saves twice a day which shares could be borrowed to sell short, and at what fee |
+| `borrowing.py` | Saves three times a weekday which shares could be borrowed to sell short, and at what fee |
 | `Backup/`, `Earnings/`, `Forecasts/`, `saved_models/`, `ResultsCSV/` | Saved data, forecasts and models |
 | `screener/` | The premarket screener. The Movers page uses its code, and it still runs as its own app: see `screener/README.md` |
 | `research/` | The 17 direction tests and the tests of premarket movers: rules, code and results. The app only uses the table in `gap_history.json`, which was made there |
